@@ -1,0 +1,87 @@
+@page "/domains"
+@inject DomainService DomainStore
+
+<h1>Domains</h1>
+
+@if (!Session.IsLoggedIn)
+{
+    <p>Нужно войти.</p>
+}
+else if (!Session.IsAdmin)
+{
+    <p>Только администратор может управлять доменами.</p>
+}
+else
+{
+    <div class="card">
+        <h3>Добавить / обновить домен</h3>
+        <label>Domain</label>
+        <input class="input" @bind="edit.Name" placeholder="local.test" />
+        <label>Catch-all</label>
+        <input class="input" @bind="edit.CatchAll" placeholder="admin&#64;local.test" />
+        <label>Quota Mb</label>
+        <input class="input" type="number" @bind="edit.QuotaMb" />
+        <label><input type="checkbox" @bind="edit.Enabled" /> Enabled</label>
+        <br />
+        <button class="btn" @onclick="Save">Сохранить</button>
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <span class="muted">@message</span>
+        }
+    </div>
+
+    <div class="card">
+        <h3>Домены</h3>
+        <table class="table">
+            <thead><tr><th>Domain</th><th>Enabled</th><th>Catch-all</th><th>Quota</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var domain in domains)
+                {
+                    <tr>
+                        <td>@domain.Name</td>
+                        <td>@(domain.Enabled ? "yes" : "no")</td>
+                        <td>@domain.CatchAll</td>
+                        <td>@domain.QuotaMb Mb</td>
+                        <td>
+                            <button class="btn secondary" @onclick="() => Edit(domain)">Edit</button>
+                            <button class="btn danger" @onclick="() => Delete(domain.Name)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    List<DomainInfo> domains = [];
+    DomainEditModel edit = new() { Name = "local.test", QuotaMb = 1024, Enabled = true };
+    string message = "";
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload() => domains = DomainStore.ListDomains().ToList();
+
+    void Save()
+    {
+        try
+        {
+            DomainStore.SaveDomain(edit);
+            edit = new DomainEditModel { QuotaMb = 1024, Enabled = true };
+            message = "Сохранено";
+            Reload();
+        }
+        catch (Exception ex) { message = ex.Message; }
+    }
+
+    void Edit(DomainInfo domain)
+    {
+        edit = new DomainEditModel { Name = domain.Name, CatchAll = domain.CatchAll, Enabled = domain.Enabled, QuotaMb = domain.QuotaMb };
+    }
+
+    void Delete(string domain)
+    {
+        DomainStore.DeleteDomain(domain);
+        Reload();
+    }
+}

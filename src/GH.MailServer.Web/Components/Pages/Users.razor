@@ -1,0 +1,106 @@
+@page "/users"
+@inject DomainService DomainStore
+
+<h1>Users</h1>
+
+@if (!Session.IsLoggedIn)
+{
+    <p>Нужно войти.</p>
+}
+else if (!Session.IsAdmin)
+{
+    <p>Только администратор может управлять пользователями.</p>
+}
+else
+{
+    <div class="card">
+        <h3>Добавить / обновить пользователя</h3>
+        <label>Login</label>
+        <input class="input" @bind="edit.Login" placeholder="admin" />
+        <label>Domain</label>
+        <select class="input" @bind="edit.Domain">
+            @foreach (var d in domainNames)
+            {
+                <option value="@d">@d</option>
+            }
+        </select>
+        <label>Password</label>
+        <input class="input" type="password" @bind="edit.Password" placeholder="оставь пустым, чтобы не менять" />
+        <label>Role</label>
+        <select class="input" @bind="edit.Role">
+            <option value="user">user</option>
+            <option value="admin">admin</option>
+        </select>
+        <label>Quota Mb</label>
+        <input class="input" type="number" @bind="edit.QuotaMb" />
+        <label><input type="checkbox" @bind="edit.Enabled" /> Enabled</label>
+        <br />
+        <button class="btn" @onclick="Save">Сохранить</button>
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <span class="muted">@message</span>
+        }
+    </div>
+
+    <div class="card">
+        <h3>Пользователи</h3>
+        <table class="table">
+            <thead><tr><th>Email</th><th>Role</th><th>Enabled</th><th>Quota</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var user in users)
+                {
+                    <tr>
+                        <td>@user.Email</td>
+                        <td>@user.Role</td>
+                        <td>@(user.Enabled ? "yes" : "no")</td>
+                        <td>@user.QuotaMb Mb</td>
+                        <td>
+                            <button class="btn secondary" @onclick="() => Edit(user)">Edit</button>
+                            <button class="btn danger" @onclick="() => Delete(user.Email)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    List<LocalUser> users = [];
+    List<string> domainNames = [];
+    UserEditModel edit = new() { Domain = "local.test", Role = "user", Enabled = true, QuotaMb = 1024 };
+    string message = "";
+
+    protected override void OnInitialized() => Reload();
+
+    void Reload()
+    {
+        domainNames = DomainStore.ListDomains().Select(x => x.Name).ToList();
+        if (domainNames.Count == 0) domainNames.Add("local.test");
+        if (string.IsNullOrWhiteSpace(edit.Domain)) edit.Domain = domainNames[0];
+        users = DomainStore.ListUsers().ToList();
+    }
+
+    void Save()
+    {
+        try
+        {
+            DomainStore.SaveUser(edit);
+            edit = new UserEditModel { Domain = domainNames.FirstOrDefault() ?? "local.test", Role = "user", Enabled = true, QuotaMb = 1024 };
+            message = "Сохранено";
+            Reload();
+        }
+        catch (Exception ex) { message = ex.Message; }
+    }
+
+    void Edit(LocalUser user)
+    {
+        edit = new UserEditModel { Login = user.Login, Domain = user.Domain, Role = user.Role, Enabled = user.Enabled, QuotaMb = user.QuotaMb };
+    }
+
+    void Delete(string email)
+    {
+        DomainStore.DeleteUser(email);
+        Reload();
+    }
+}

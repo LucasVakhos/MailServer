@@ -1,0 +1,124 @@
+@page "/compose"
+@inject MailStoreWebService Mail
+@inject OutboundQueueService OutboundQueue
+@inject ContactBookService ContactSvc
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>@ComposeTitle</h1>
+    <div class="card">
+        <label>To</label>
+        <input class="input" list="contacts" @bind="to" />
+        <datalist id="contacts">
+            @foreach (var c in contacts) { <option value="@c.Email">@c.Name</option> }
+        </datalist>
+
+        <label>Subject</label>
+        <input class="input" @bind="subject" />
+
+        <label>Формат</label>
+        <select class="input" @bind="format">
+            <option value="html">HTML</option>
+            <option value="text">Text</option>
+        </select>
+
+        <label>Body</label>
+        <textarea class="input compose-body" rows="16" @bind="body"></textarea>
+        <p class="muted">HTML можно писать прямо здесь: &lt;b&gt;жирный&lt;/b&gt;, &lt;a href="..."&gt;ссылка&lt;/a&gt;, таблицы, картинки по URL.</p>
+
+        <label>Вложения</label>
+        <InputFile OnChange="OnFilesSelected" multiple />
+        @if (attachments.Count > 0)
+        {
+            <table class="grid small-grid">
+                <thead><tr><th>Файл</th><th>Тип</th><th>Размер</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var item in attachments)
+                {
+                    <tr>
+                        <td>@item.FileName</td>
+                        <td>@item.ContentType</td>
+                        <td>@FormatSize(item.Size)</td>
+                        <td><button class="btn danger" @onclick="() => RemoveAttachment(item)">Убрать</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+
+        <br /><br />
+        <button class="btn" @onclick="Send">Поставить в очередь</button>
+        <button class="btn warn" @onclick="SaveDraft">Сохранить черновик</button>
+        @if (!string.IsNullOrWhiteSpace(status)) { <p class="muted">@status</p> }
+    </div>
+
+    @if (format == "html" && !string.IsNullOrWhiteSpace(body))
+    {
+        <h2>Preview</h2>
+        <div class="card message-html">@((MarkupString)body)</div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "subject")] public string? SubjectQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "body")] public string? BodyQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "threadId")] public string? ThreadIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "inReplyTo")] public string? InReplyToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "references")] public string? ReferencesQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "mode")] public string? ModeQuery { get; set; }
+    string to = "test@local.test";
+    string subject = "";
+    string body = "";
+    string format = "html";
+    string status = "";
+    readonly List<ComposeAttachment> attachments = new();
+    IReadOnlyList<ContactRow> contacts = [];
+    string ComposeTitle => ModeQuery?.Equals("forward", StringComparison.OrdinalIgnoreCase) == true ? "Переслать письмо" :
+                           ModeQuery?.StartsWith("reply", StringComparison.OrdinalIgnoreCase) == true ? "Ответ на письмо" :
+                           "Новое письмо";
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrWhiteSpace(ToQuery)) to = ToQuery;
+        if (!string.IsNullOrWhiteSpace(SubjectQuery)) subject = SubjectQuery;
+        if (!string.IsNullOrWhiteSpace(BodyQuery)) body = BodyQuery;
+        if (Session.IsLoggedIn) contacts = ContactSvc.List(Session.CurrentEmail);
+    }
+
+    async Task OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        status = "Загружаю вложения...";
+        var files = await Mail.ReadBrowserFilesAsync(e.GetMultipleFiles(20));
+        attachments.AddRange(files);
+        status = $"Вложений: {attachments.Count}";
+    }
+
+    void RemoveAttachment(ComposeAttachment item) => attachments.Remove(item);
+
+    async Task Send()
+    {
+        var path = await OutboundQueue.EnqueueAsync(Session.CurrentEmail, to, subject, body, format == "html", attachments, ThreadIdQuery, InReplyToQuery, BuildReferences());
+        status = "Письмо поставлено в очередь: " + path;
+        attachments.Clear();
+    }
+
+    void SaveDraft()
+    {
+        var path = Mail.SaveReplyDraft(Session.CurrentEmail, to, subject, body, format == "html", attachments, ThreadIdQuery, InReplyToQuery, BuildReferences());
+        status = "Черновик сохранён: " + path;
+    }
+
+    string? BuildReferences()
+    {
+        if (string.IsNullOrWhiteSpace(InReplyToQuery)) return ReferencesQuery;
+        if (string.IsNullOrWhiteSpace(ReferencesQuery)) return InReplyToQuery;
+        return ReferencesQuery.Contains(InReplyToQuery, StringComparison.OrdinalIgnoreCase) ? ReferencesQuery : ReferencesQuery + " " + InReplyToQuery;
+    }
+
+    static string FormatSize(long bytes) => bytes < 1024 ? bytes + " B" : bytes < 1024 * 1024 ? (bytes / 1024d).ToString("0.0") + " KB" : (bytes / 1024d / 1024d).ToString("0.0") + " MB";
+}

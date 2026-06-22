@@ -1,0 +1,24 @@
+@page "/reputation"
+@inject SenderReputationService ReputationStore
+
+<h1>Sender Reputation</h1>
+
+<div class="form">
+    <label>Sender</label>
+    <input @bind="sender" />
+    <div class="actions">
+        <button @onclick="Good">Good delivery +5</button>
+        <button @onclick="Bad">Spam report -10</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>@ReputationStore.GetScore(sender)</h2>
+    <div>@(ReputationStore.IsTrusted(sender) ? "trusted" : "normal/suspicious")</div>
+</div>
+
+@code {
+    private string sender = "test@example.com";
+    private void Good() => ReputationStore.Increase(sender);
+    private void Bad() => ReputationStore.Decrease(sender);
+}

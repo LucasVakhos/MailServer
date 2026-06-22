@@ -1,0 +1,162 @@
+@page "/message/{Mailbox}/{FileName}"
+@inject MailStoreWebService Mail
+@inject NavigationManager Nav
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else if (message is null)
+{
+    <h1>Письмо не найдено</h1>
+}
+else
+{
+    <h1>@message.Subject</h1>
+    <div class="card">
+        <p><b>From:</b> @message.From</p>
+        <p><b>To:</b> @message.To</p>
+        <p><b>Date:</b> @message.Date.ToString("yyyy-MM-dd HH:mm")</p>
+        <p><b>Thread:</b> <span class="pill">@message.ThreadId</span></p>
+        <div class="toolbar">
+            <button class="btn" @onclick="Reply">Reply</button>
+            <button class="btn" @onclick="ReplyAll">Reply all</button>
+            <button class="btn" @onclick="Forward">Forward</button>
+            <button class="btn" @onclick="ToggleStar">@(isStarred ? "Убрать звезду" : "Поставить звезду")</button>
+            <button class="btn" @onclick="MarkUnread">Отметить непрочитанным</button>
+            <select class="input small-input" @bind="targetFolder">
+                @foreach (var folder in folders.Where(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)))
+                {
+                    <option value="@folder">@folder</option>
+                }
+            </select>
+            <button class="btn warn" @onclick="Move">Переместить</button>
+            <button class="btn danger" @onclick="Delete">Удалить</button>
+        </div>
+    </div>
+
+    @if (message.Attachments.Count > 0)
+    {
+        <div class="card">
+            <h3>Вложения</h3>
+            <table class="grid small-grid">
+                <thead><tr><th>Файл</th><th>Тип</th><th>Размер</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var file in message.Attachments)
+                {
+                    <tr>
+                        <td>@file.FileName</td>
+                        <td>@file.ContentType</td>
+                        <td>@FormatSize(file.Size)</td>
+                        <td><a class="btn" href="@AttachmentUrl(file.StoredName)" target="_blank">Скачать</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="card">
+        @if (message.IsHtml)
+        {
+            <div class="message-html">@((MarkupString)message.Body)</div>
+        }
+        else
+        {
+            <div class="message-body">@message.Body</div>
+        }
+    </div>
+    <details class="card"><summary>Raw</summary><pre>@message.Raw</pre></details>
+}
+
+@code {
+    [Parameter] public string Mailbox { get; set; } = "Inbox";
+    [Parameter] public string FileName { get; set; } = "";
+    MailMessageView? message;
+    IReadOnlyList<string> folders = [];
+    string targetFolder = "Trash";
+    bool isStarred;
+    string MailboxTitle => Uri.UnescapeDataString(Mailbox);
+    string SafeFileName => Uri.UnescapeDataString(FileName);
+
+    protected override void OnParametersSet()
+    {
+        if (!Session.IsLoggedIn) return;
+        folders = Mail.ListFolders(Session.CurrentEmail);
+        targetFolder = folders.FirstOrDefault(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)) ?? "Inbox";
+        message = Mail.Read(Session.CurrentEmail, MailboxTitle, SafeFileName);
+        var row = Mail.List(Session.CurrentEmail, MailboxTitle).FirstOrDefault(x => x.FileName == SafeFileName);
+        isStarred = row?.IsStarred ?? false;
+    }
+
+    void Delete()
+    {
+        Mail.Delete(Session.CurrentEmail, MailboxTitle, SafeFileName);
+        Nav.NavigateTo($"/mailbox/{Uri.EscapeDataString(MailboxTitle)}");
+    }
+
+    void Move()
+    {
+        Mail.Move(Session.CurrentEmail, MailboxTitle, SafeFileName, targetFolder);
+        Nav.NavigateTo($"/mailbox/{Uri.EscapeDataString(targetFolder)}");
+    }
+
+    void MarkUnread()
+    {
+        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, SafeFileName, false);
+        Nav.NavigateTo($"/mailbox/{Uri.EscapeDataString(MailboxTitle)}");
+    }
+
+    void ToggleStar() => isStarred = Mail.ToggleStar(Session.CurrentEmail, MailboxTitle, SafeFileName);
+
+    void Reply()
+    {
+        if (message is null) return;
+        Nav.NavigateTo(BuildComposeUrl(message.From, EnsureReplySubject(message.Subject), BuildQuotedBody(message), "reply"));
+    }
+
+    void ReplyAll()
+    {
+        if (message is null) return;
+        var recipients = string.Join(", ", new[] { message.From, message.To }
+            .Where(x => !string.IsNullOrWhiteSpace(x) && !x.Contains(Session.CurrentEmail, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        Nav.NavigateTo(BuildComposeUrl(recipients, EnsureReplySubject(message.Subject), BuildQuotedBody(message), "replyAll"));
+    }
+
+    void Forward()
+    {
+        if (message is null) return;
+        Nav.NavigateTo(BuildComposeUrl("", EnsureForwardSubject(message.Subject), BuildForwardBody(message), "forward", includeReplyHeaders: false));
+    }
+
+    string BuildComposeUrl(string to, string subject, string body, string mode, bool includeReplyHeaders = true)
+    {
+        var query = new Dictionary<string, string?>
+        {
+            ["mode"] = mode,
+            ["to"] = to,
+            ["subject"] = subject,
+            ["body"] = body
+        };
+        if (includeReplyHeaders && message is not null)
+        {
+            query["threadId"] = message.ThreadId;
+            query["inReplyTo"] = message.MessageId;
+            query["references"] = message.References;
+        }
+
+        return "/compose?" + string.Join("&", query
+            .Where(x => !string.IsNullOrWhiteSpace(x.Value))
+            .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value!)));
+    }
+
+    static string EnsureReplySubject(string subject) => subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? subject : "Re: " + subject;
+    static string EnsureForwardSubject(string subject) => subject.StartsWith("Fwd:", StringComparison.OrdinalIgnoreCase) ? subject : "Fwd: " + subject;
+    static string BuildQuotedBody(MailMessageView msg) => $"\n\n--- Исходное письмо от {msg.From}, {msg.Date:yyyy-MM-dd HH:mm} ---\n" + QuoteText(msg.Body);
+    static string BuildForwardBody(MailMessageView msg) => $"\n\n--- Forwarded message ---\nFrom: {msg.From}\nTo: {msg.To}\nDate: {msg.Date:yyyy-MM-dd HH:mm}\nSubject: {msg.Subject}\n\n" + msg.Body;
+    static string QuoteText(string text) => string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Select(x => "> " + x));
+
+    string AttachmentUrl(string storedName) => $"/attachment/{Uri.EscapeDataString(MailboxTitle)}/{Uri.EscapeDataString(FileName)}/{Uri.EscapeDataString(storedName)}";
+    static string FormatSize(long bytes) => bytes < 1024 ? bytes + " B" : bytes < 1024 * 1024 ? (bytes / 1024d).ToString("0.0") + " KB" : (bytes / 1024d / 1024d).ToString("0.0") + " MB";
+}

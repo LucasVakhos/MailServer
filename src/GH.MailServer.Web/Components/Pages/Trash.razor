@@ -1,0 +1,18 @@
+@page "/trash"
+@inject MailStoreWebService Mail
+@if (!Session.IsLoggedIn) { <RedirectLogin /> }
+else
+{
+    <h1>Trash</h1>
+    <div class="card">
+        <table class="grid">
+            <thead><tr><th>#</th><th>От</th><th>Тема</th><th>Дата</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var m in Mail.List(Session.CurrentEmail, "Trash"))
+            {
+                <tr><td>@m.No</td><td>@m.From</td><td>@m.Subject</td><td>@m.Date</td><td><a href="/message/Trash/@Uri.EscapeDataString(m.FileName)">Открыть</a></td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

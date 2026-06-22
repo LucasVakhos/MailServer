@@ -1,0 +1,162 @@
+@page "/mailbox/{MailboxName}"
+@inject MailStoreWebService Mail
+@inject NavigationManager Nav
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>@MailboxTitle</h1>
+    <div class="card">
+        <div class="toolbar">
+            <input class="input" style="max-width:420px" placeholder="Поиск: from / to / subject / body" @bind="search" @bind:event="oninput" />
+            <button class="btn" @onclick="Refresh">Обновить</button>
+            <label class="muted"><input type="checkbox" @bind="groupThreads" /> Threads</label>
+            <select class="input small-input" @bind="targetFolder">
+                @foreach (var folder in folders.Where(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)))
+                {
+                    <option value="@folder">@folder</option>
+                }
+            </select>
+        </div>
+
+        <table class="grid mailbox-grid">
+            <thead>
+            <tr>
+                <th style="width:44px">★</th>
+                <th style="width:64px">#</th>
+                <th>От</th>
+                <th>Кому</th>
+                <th>Тема</th>
+                <th>Дата</th>
+                <th style="width:220px"></th>
+            </tr>
+            </thead>
+            <tbody>
+            @if (groupThreads)
+            {
+                @foreach (var m in threads)
+                {
+                    <tr class="@(m.IsRead ? "" : "unread-row")">
+                        <td><button class="link-btn star-btn @(m.IsStarred ? "starred" : "")" title="Звезда" @onclick="() => ToggleStar(m)">@(m.IsStarred ? "★" : "☆")</button></td>
+                        <td>@m.No</td>
+                        <td>@m.From</td>
+                        <td>@m.To</td>
+                        <td>
+                            <a href="/message/@Uri.EscapeDataString(MailboxTitle)/@Uri.EscapeDataString(m.FileName)">@m.Subject</a>
+                            @if (m.MessageCount > 1) { <span class="pill">@m.MessageCount писем</span> }
+                            @if (m.UnreadCount > 0) { <span class="pill">@m.UnreadCount new</span> }
+                            @if (m.HasAttachments) { <span class="pill">file</span> }
+                            @if (!string.IsNullOrWhiteSpace(m.Snippet)) { <div class="muted snippet">@m.Snippet</div> }
+                        </td>
+                        <td>@m.Date.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>
+                            <button class="btn small-action" @onclick="() => MarkUnread(m)">Unread</button>
+                            <button class="btn small-action warn" @onclick="() => MoveTo(m)">Move</button>
+                            <button class="btn small-action danger" @onclick="() => Delete(m)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            }
+            else
+            {
+                @foreach (var m in messages)
+                {
+                    <tr class="@(m.IsRead ? "" : "unread-row")">
+                        <td><button class="link-btn star-btn @(m.IsStarred ? "starred" : "")" title="Звезда" @onclick="() => ToggleStar(m)">@(m.IsStarred ? "★" : "☆")</button></td>
+                        <td>@m.No</td>
+                        <td>@m.From</td>
+                        <td>@m.To</td>
+                        <td>
+                            <a href="/message/@Uri.EscapeDataString(MailboxTitle)/@Uri.EscapeDataString(m.FileName)">@m.Subject</a>
+                            @if (m.HasAttachments) { <span class="pill">file</span> }
+                            @if (!string.IsNullOrWhiteSpace(m.Snippet)) { <div class="muted snippet">@m.Snippet</div> }
+                        </td>
+                        <td>@m.Date.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>
+                            <button class="btn small-action" @onclick="() => MarkUnread(m)">Unread</button>
+                            <button class="btn small-action warn" @onclick="() => MoveTo(m)">Move</button>
+                            <button class="btn small-action danger" @onclick="() => Delete(m)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter] public string MailboxName { get; set; } = "Inbox";
+
+    string search = "";
+    string targetFolder = "Trash";
+    bool groupThreads = true;
+    IReadOnlyList<string> folders = [];
+    IReadOnlyList<MailRow> messages = [];
+    IReadOnlyList<MailThreadRow> threads = [];
+    string MailboxTitle => string.IsNullOrWhiteSpace(MailboxName) ? "Inbox" : Uri.UnescapeDataString(MailboxName);
+
+    protected override void OnParametersSet() => Refresh();
+
+    void Refresh()
+    {
+        if (!Session.IsLoggedIn) return;
+        Mail.EnsureMailbox(Session.CurrentEmail);
+        folders = Mail.ListFolders(Session.CurrentEmail);
+        if (!folders.Contains(targetFolder, StringComparer.OrdinalIgnoreCase))
+            targetFolder = folders.FirstOrDefault(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)) ?? "Inbox";
+        messages = Mail.List(Session.CurrentEmail, MailboxTitle, search);
+        threads = Mail.ListThreads(Session.CurrentEmail, MailboxTitle, search);
+    }
+
+    void ToggleStar(MailRow row)
+    {
+        Mail.ToggleStar(Session.CurrentEmail, MailboxTitle, row.FileName);
+        Refresh();
+    }
+
+    void ToggleStar(MailThreadRow row)
+    {
+        Mail.ToggleStar(Session.CurrentEmail, MailboxTitle, row.FileName);
+        Refresh();
+    }
+
+    void MarkUnread(MailRow row)
+    {
+        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, row.FileName, false);
+        Refresh();
+    }
+
+    void MarkUnread(MailThreadRow row)
+    {
+        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, row.FileName, false);
+        Refresh();
+    }
+
+    void MoveTo(MailRow row)
+    {
+        Mail.Move(Session.CurrentEmail, MailboxTitle, row.FileName, targetFolder);
+        Refresh();
+    }
+
+    void MoveTo(MailThreadRow row)
+    {
+        Mail.Move(Session.CurrentEmail, MailboxTitle, row.FileName, targetFolder);
+        Refresh();
+    }
+
+    void Delete(MailRow row)
+    {
+        Mail.Delete(Session.CurrentEmail, MailboxTitle, row.FileName);
+        Refresh();
+    }
+
+    void Delete(MailThreadRow row)
+    {
+        Mail.Delete(Session.CurrentEmail, MailboxTitle, row.FileName);
+        Refresh();
+    }
+}

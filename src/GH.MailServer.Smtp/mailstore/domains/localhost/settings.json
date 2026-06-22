@@ -1,0 +1,6 @@
+{
+  "name": "localhost",
+  "enabled": true,
+  "catchAll": "",
+  "quotaMb": 1024
+}

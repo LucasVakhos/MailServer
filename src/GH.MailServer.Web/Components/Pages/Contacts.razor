@@ -1,0 +1,103 @@
+@page "/contacts"
+@inject ContactBookService ContactSvc
+@inject MailStoreWebService Mail
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>Contacts</h1>
+    <div class="card">
+        <div class="toolbar">
+            <input class="input" style="max-width:360px" placeholder="Поиск контактов" @bind="search" @bind:event="oninput" />
+            <button class="btn" @onclick="Refresh">Обновить</button>
+            <button class="btn" @onclick="NewContact">Новый контакт</button>
+            <button class="btn" @onclick="ImportFromInbox">Импорт из писем</button>
+        </div>
+
+        <table class="grid">
+            <thead><tr><th>Имя</th><th>Email</th><th>Группа</th><th>Теги</th><th>Заметки</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var c in contacts)
+            {
+                <tr>
+                    <td>@c.Name</td>
+                    <td><a href="/compose?to=@Uri.EscapeDataString(c.Email)">@c.Email</a></td>
+                    <td>@c.Group</td>
+                    <td>@c.Tags</td>
+                    <td>@c.Notes</td>
+                    <td>
+                        <button class="btn" @onclick="() => Edit(c)">Edit</button>
+                        <button class="btn danger" @onclick="() => Delete(c.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>@(string.IsNullOrWhiteSpace(model.Id) ? "Новый контакт" : "Редактирование")</h2>
+        <label>Имя</label>
+        <input class="input" @bind="model.Name" />
+        <label>Email</label>
+        <input class="input" @bind="model.Email" />
+        <label>Группа</label>
+        <input class="input" @bind="model.Group" placeholder="VIP, Work, Clients" />
+        <label>Теги</label>
+        <input class="input" @bind="model.Tags" placeholder="billing, poet, friend" />
+        <label>Заметки</label>
+        <textarea class="input" rows="4" @bind="model.Notes"></textarea>
+        <br /><br />
+        <button class="btn" @onclick="Save">Сохранить</button>
+        @if (!string.IsNullOrWhiteSpace(status)) { <p class="muted">@status</p> }
+    </div>
+}
+
+@code {
+    string search = "";
+    string status = "";
+    IReadOnlyList<ContactRow> contacts = [];
+    ContactEditModel model = new();
+
+    protected override void OnInitialized() => Refresh();
+
+    void Refresh()
+    {
+        if (Session.IsLoggedIn) contacts = ContactSvc.List(Session.CurrentEmail, search);
+    }
+
+    void NewContact()
+    {
+        model = new ContactEditModel();
+        status = "";
+    }
+
+    void Edit(ContactRow c)
+    {
+        model = new ContactEditModel { Id = c.Id, Name = c.Name, Email = c.Email, Group = c.Group, Tags = c.Tags, Notes = c.Notes };
+    }
+
+    void Save()
+    {
+        ContactSvc.Save(Session.CurrentEmail, model);
+        status = "Контакт сохранён";
+        model = new ContactEditModel();
+        Refresh();
+    }
+
+    void Delete(string id)
+    {
+        ContactSvc.Delete(Session.CurrentEmail, id);
+        Refresh();
+    }
+
+    void ImportFromInbox()
+    {
+        ContactSvc.ImportFromMailRows(Session.CurrentEmail, Mail.List(Session.CurrentEmail, "Inbox"));
+        status = "Контакты импортированы из Inbox";
+        Refresh();
+    }
+}

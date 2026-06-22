@@ -1,0 +1,48 @@
+@page "/spam-lab"
+@inject BayesianSpamClassifierService SpamStore
+
+<h1>Spam Lab</h1>
+
+<div class="form">
+    <label>From</label>
+    <input @bind="from" />
+    <label>Subject</label>
+    <input @bind="subject" />
+    <label>Body</label>
+    <textarea rows="8" @bind="body"></textarea>
+    <div class="actions">
+        <button @onclick="Evaluate">Evaluate</button>
+        <button @onclick="LearnSpam">Learn spam</button>
+        <button @onclick="LearnHam">Learn ham</button>
+    </div>
+</div>
+
+@if (result is not null)
+{
+    <div class="card">
+        <h2>Score: @result.Score / 100</h2>
+        <b>@(result.IsSpam ? "SPAM" : "HAM")</b>
+        <ul>
+        @foreach (var reason in result.Reasons)
+        {
+            <li>@reason</li>
+        }
+        </ul>
+    </div>
+}
+
+@{
+    var stats = SpamStore.GetStats();
+}
+<p class="muted">Training: spam @stats.SpamSamples, ham @stats.HamSamples, tokens @stats.SpamTokens/@stats.HamTokens, threshold @stats.Threshold.</p>
+
+@code {
+    private string from = "test@example.com";
+    private string subject = "";
+    private string body = "";
+    private SpamScoreResult? result;
+
+    private void Evaluate() => result = SpamStore.Evaluate(from, subject, body);
+    private void LearnSpam() { SpamStore.Learn(subject, body, true); Evaluate(); }
+    private void LearnHam() { SpamStore.Learn(subject, body, false); Evaluate(); }
+}

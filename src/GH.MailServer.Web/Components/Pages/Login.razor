@@ -1,0 +1,27 @@
+@page "/login"
+@inject NavigationManager Nav
+
+<h1>Вход</h1>
+<div class="card" style="max-width:420px">
+    <label>Логин или email</label>
+    <input class="input" @bind="login" />
+    <label>Пароль</label>
+    <input class="input" type="password" @bind="password" />
+    <br /><br />
+    <button class="btn" @onclick="DoLogin">Войти</button>
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="muted">@error</p>
+    }
+</div>
+
+@code {
+    string login = "admin@local.test";
+    string password = "123456";
+    string error = "";
+    void DoLogin()
+    {
+        if (Session.Login(login, password)) Nav.NavigateTo("/");
+        else error = "Неверный логин или пароль";
+    }
+}

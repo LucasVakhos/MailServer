@@ -1,0 +1,16 @@
+@page "/analytics"
+@inject MailAnalyticsService AnalyticsStore
+
+<h1>Analytics Dashboard</h1>
+
+<div class="cards">
+@foreach (var item in AnalyticsStore.Metrics())
+{
+    <div class="card">
+        <div class="muted">@item.Name</div>
+        <h2>@item.Value</h2>
+    </div>
+}
+</div>
+
+<p class="muted">Realtime dashboard base: queue health, spam training counters and cluster mode.</p>

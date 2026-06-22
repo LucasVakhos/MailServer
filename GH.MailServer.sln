@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GH.MailServer.Smtp", "src\GH.MailServer.Smtp\GH.MailServer.Smtp.csproj", "{39C3B8B2-5A12-4C7D-8A7B-10B4E9D61F31}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GH.MailServer.Web", "src\GH.MailServer.Web\GH.MailServer.Web.csproj", "{5A4F9F79-0F8E-4B6D-B8E4-6F1F84032E2C}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{39C3B8B2-5A12-4C7D-8A7B-10B4E9D61F31}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{39C3B8B2-5A12-4C7D-8A7B-10B4E9D61F31}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{39C3B8B2-5A12-4C7D-8A7B-10B4E9D61F31}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{39C3B8B2-5A12-4C7D-8A7B-10B4E9D61F31}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5A4F9F79-0F8E-4B6D-B8E4-6F1F84032E2C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5A4F9F79-0F8E-4B6D-B8E4-6F1F84032E2C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5A4F9F79-0F8E-4B6D-B8E4-6F1F84032E2C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5A4F9F79-0F8E-4B6D-B8E4-6F1F84032E2C}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

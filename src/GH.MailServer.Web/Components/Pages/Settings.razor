@@ -1,0 +1,11 @@
+@page "/settings"
+@if (!Session.IsLoggedIn) { <RedirectLogin /> }
+else
+{
+    <h1>Settings</h1>
+    <div class="card">
+        <p><b>Пользователь:</b> @Session.CurrentEmail</p>
+        <p><b>Роль:</b> @Session.Role</p>
+        <p class="muted">DKIM/SPF/DMARC управляются консольными командами SMTP-сервера. Следующий слой — перенесём их сюда.</p>
+    </div>
+}

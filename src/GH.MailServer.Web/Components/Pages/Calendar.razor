@@ -1,0 +1,189 @@
+@page "/calendar"
+@inject CalendarService CalendarSvc
+@inject ContactBookService ContactSvc
+@inject NavigationManager Nav
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>Calendar</h1>
+
+    <div class="toolbar">
+        <button class="btn" @onclick="NewEvent">Новое событие</button>
+        <button class="btn warn" @onclick="ImportIcs">Импорт .ics из Inbox</button>
+        <select class="input small-input" @bind="viewMode">
+            <option value="agenda">Agenda</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+        </select>
+        @if (!string.IsNullOrWhiteSpace(status)) { <span class="muted">@status</span> }
+    </div>
+
+    <div class="split calendar-split">
+        <div class="card">
+            <h2>@ViewTitle</h2>
+            <table class="grid">
+                <thead>
+                    <tr><th>Когда</th><th>Событие</th><th>Где</th><th>Участники</th><th></th></tr>
+                </thead>
+                <tbody>
+                @foreach (var ev in VisibleEvents)
+                {
+                    <tr class="@(selected?.Id == ev.Id ? "selected-row" : "")">
+                        <td>@ev.StartLocal.ToString("dd.MM HH:mm")<br /><span class="muted">@ev.EndLocal.ToString("dd.MM HH:mm")</span></td>
+                        <td><b>@ev.Title</b><br />@if (!string.IsNullOrWhiteSpace(ev.RRule)) { <span class="pill">RRULE</span> }</td>
+                        <td>@ev.Location</td>
+                        <td>@ev.Attendees.Count</td>
+                        <td><button class="btn" @onclick="() => Edit(ev)">Открыть</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>@(string.IsNullOrWhiteSpace(model.Id) ? "Новое событие" : "Событие")</h2>
+            <label>Название</label>
+            <input class="input" @bind="model.Title" />
+
+            <label>Начало</label>
+            <input class="input" type="datetime-local" @bind="model.StartLocal" />
+
+            <label>Конец</label>
+            <input class="input" type="datetime-local" @bind="model.EndLocal" />
+
+            <label>Место</label>
+            <input class="input" @bind="model.Location" />
+
+            <label>Участники</label>
+            <input class="input" list="contacts" @bind="model.Attendees" placeholder="name&#64;example.com, second&#64;example.com" />
+            <datalist id="contacts">
+                @foreach (var c in contacts) { <option value="@c.Email">@c.Name</option> }
+            </datalist>
+
+            <label>Повтор RRULE</label>
+            <input class="input" @bind="model.RRule" placeholder="FREQ=WEEKLY;BYDAY=MO" />
+
+            <label>Напоминание, минут</label>
+            <input class="input" type="number" @bind="model.ReminderMinutes" />
+
+            <label>Описание</label>
+            <textarea class="input" rows="6" @bind="model.Description"></textarea>
+
+            <br /><br />
+            <div class="toolbar">
+                <button class="btn ok" @onclick="Save">Сохранить</button>
+                @if (!string.IsNullOrWhiteSpace(model.Id))
+                {
+                    <button class="btn" @onclick="SendInvite">Отправить invite</button>
+                    <a class="btn" href="@($"/calendar/ics/{model.Id}")" target="_blank">Скачать .ics</a>
+                    <button class="btn danger" @onclick="Delete">Удалить</button>
+                }
+            </div>
+
+            @if (selected is not null)
+            {
+                <h3>ICS preview</h3>
+                <pre class="ics-preview">@CalendarService.BuildIcs(Session.CurrentEmail, selected)</pre>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    string status = "";
+    string viewMode = "agenda";
+    CalendarEventEdit model = new();
+    CalendarEventRow? selected;
+    IReadOnlyList<CalendarEventRow> events = [];
+    IReadOnlyList<ContactRow> contacts = [];
+
+    protected override void OnInitialized() => Reload();
+
+    IEnumerable<CalendarEventRow> VisibleEvents
+    {
+        get
+        {
+            var now = DateTime.Now;
+            var from = viewMode == "month" ? new DateTime(now.Year, now.Month, 1) : viewMode == "week" ? now.Date.AddDays(-(int)now.DayOfWeek) : now.Date.AddDays(-1);
+            var to = viewMode == "month" ? from.AddMonths(1) : viewMode == "week" ? from.AddDays(7) : now.AddDays(90);
+            return events.Where(x => x.EndLocal >= from && x.StartLocal <= to).OrderBy(x => x.StartLocal);
+        }
+    }
+
+    string ViewTitle => viewMode switch
+    {
+        "week" => "Неделя",
+        "month" => "Месяц",
+        _ => "Ближайшие события"
+    };
+
+    void Reload()
+    {
+        if (!Session.IsLoggedIn) return;
+        events = CalendarSvc.List(Session.CurrentEmail);
+        contacts = ContactSvc.List(Session.CurrentEmail);
+    }
+
+    void NewEvent()
+    {
+        selected = null;
+        model = new CalendarEventEdit
+        {
+            StartLocal = DateTime.Now.Date.AddHours(10),
+            EndLocal = DateTime.Now.Date.AddHours(11),
+            ReminderMinutes = 15
+        };
+        status = "";
+    }
+
+    void Edit(CalendarEventRow ev)
+    {
+        selected = ev;
+        model = new CalendarEventEdit
+        {
+            Id = ev.Id,
+            Title = ev.Title,
+            Description = ev.Description,
+            Location = ev.Location,
+            StartLocal = ev.StartLocal,
+            EndLocal = ev.EndLocal,
+            Attendees = string.Join(", ", ev.Attendees),
+            RRule = ev.RRule,
+            ReminderMinutes = ev.ReminderMinutes
+        };
+    }
+
+    void Save()
+    {
+        selected = CalendarSvc.Save(Session.CurrentEmail, model);
+        model.Id = selected.Id;
+        Reload();
+        status = "Событие сохранено.";
+    }
+
+    void SendInvite()
+    {
+        if (string.IsNullOrWhiteSpace(model.Id)) Save();
+        selected = CalendarSvc.Get(Session.CurrentEmail, model.Id);
+        status = selected is null ? "Событие не найдено." : CalendarSvc.SendInvite(Session.CurrentEmail, selected);
+    }
+
+    void Delete()
+    {
+        if (!string.IsNullOrWhiteSpace(model.Id)) CalendarSvc.Delete(Session.CurrentEmail, model.Id);
+        NewEvent();
+        Reload();
+        status = "Событие удалено.";
+    }
+
+    void ImportIcs()
+    {
+        var count = CalendarSvc.ImportIcsFromInbox(Session.CurrentEmail);
+        Reload();
+        status = $"Импортировано .ics: {count}";
+    }
+}

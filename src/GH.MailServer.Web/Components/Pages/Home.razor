@@ -1,0 +1,19 @@
+@page "/"
+@inject NavigationManager Nav
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <p>Открываю Inbox...</p>
+}
+
+@code {
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && Session.IsLoggedIn)
+            Nav.NavigateTo("/mailbox/Inbox", replace: true);
+    }
+}

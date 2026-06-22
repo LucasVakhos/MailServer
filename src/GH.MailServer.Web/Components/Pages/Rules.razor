@@ -1,0 +1,120 @@
+@page "/rules"
+@inject RulesEngineService RulesSvc
+@inject MailStoreWebService Mail
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>Rules Engine</h1>
+    <div class="card">
+        <div class="toolbar">
+            <button class="btn" @onclick="Refresh">Обновить</button>
+            <button class="btn" @onclick="NewRule">Новое правило</button>
+            <button class="btn" @onclick="ApplyInbox">Применить к Inbox</button>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(status)) { <p class="muted">@status</p> }
+
+        <table class="grid">
+            <thead><tr><th>On</th><th>Порядок</th><th>Имя</th><th>Условие</th><th>Действие</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in rules)
+            {
+                <tr>
+                    <td>@(r.Enabled ? "✅" : "—")</td>
+                    <td>@r.Order</td>
+                    <td>@r.Name</td>
+                    <td>@r.Field @r.Operator "@r.Value"</td>
+                    <td>@DescribeAction(r)</td>
+                    <td>
+                        <button class="btn" @onclick="() => Edit(r)">Edit</button>
+                        <button class="btn danger" @onclick="() => Delete(r.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>@(string.IsNullOrWhiteSpace(model.Id) ? "Новое правило" : "Редактирование")</h2>
+        <label><input type="checkbox" @bind="model.Enabled" /> Включено</label>
+        <label>Порядок</label>
+        <input class="input" type="number" @bind="model.Order" />
+        <label>Имя</label>
+        <input class="input" @bind="model.Name" />
+        <label>Поле</label>
+        <select class="input" @bind="model.Field">
+            @foreach (var item in Enum.GetValues<RuleField>()) { <option value="@item">@item</option> }
+        </select>
+        <label>Оператор</label>
+        <select class="input" @bind="model.Operator">
+            @foreach (var item in Enum.GetValues<RuleOperator>()) { <option value="@item">@item</option> }
+        </select>
+        <label>Значение</label>
+        <input class="input" @bind="model.Value" />
+        <label>Действие</label>
+        <select class="input" @bind="model.Action">
+            @foreach (var item in Enum.GetValues<RuleAction>()) { <option value="@item">@item</option> }
+        </select>
+        <label>Папка назначения</label>
+        <input class="input" @bind="model.Target" placeholder="Finance, Billing, Promotions, Spam" />
+        <br /><br />
+        <button class="btn" @onclick="Save">Сохранить</button>
+    </div>
+}
+
+@code {
+    string status = "";
+    IReadOnlyList<MailRule> rules = [];
+    RuleEditModel model = new();
+
+    protected override void OnInitialized() => Refresh();
+
+    void Refresh()
+    {
+        if (Session.IsLoggedIn) rules = RulesSvc.List(Session.CurrentEmail);
+    }
+
+    void NewRule()
+    {
+        model = new RuleEditModel { Order = (rules.Count + 1) * 10, Enabled = true, Target = "Archive" };
+        status = "";
+    }
+
+    void Edit(MailRule r)
+    {
+        model = new RuleEditModel { Id = r.Id, Name = r.Name, Enabled = r.Enabled, Order = r.Order, Field = r.Field, Operator = r.Operator, Value = r.Value, Action = r.Action, Target = r.Target };
+    }
+
+    void Save()
+    {
+        RulesSvc.Save(Session.CurrentEmail, model);
+        status = "Правило сохранено";
+        model = new RuleEditModel();
+        Refresh();
+    }
+
+    void Delete(string id)
+    {
+        RulesSvc.Delete(Session.CurrentEmail, id);
+        Refresh();
+    }
+
+    void ApplyInbox()
+    {
+        var result = RulesSvc.ApplyInbox(Session.CurrentEmail);
+        status = $"Проверено: {result.Checked}, перемещено/изменено: {result.Changed}";
+        Refresh();
+    }
+
+    static string DescribeAction(MailRule r) => r.Action switch
+    {
+        RuleAction.MoveTo => "Move to " + r.Target,
+        RuleAction.Delete => "Delete",
+        RuleAction.MarkSpam => "Move to Spam",
+        _ => r.Action.ToString()
+    };
+}

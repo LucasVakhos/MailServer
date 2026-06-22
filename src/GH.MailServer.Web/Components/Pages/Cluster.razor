@@ -1,0 +1,39 @@
+@page "/cluster"
+@inject ClusterNodeService ClusterStore
+
+<h1>Distributed Cluster</h1>
+
+<button @onclick="Beat">Heartbeat</button>
+
+@{
+    var plan = ClusterStore.GetPlan();
+    var nodes = ClusterStore.ListNodes();
+}
+
+<div class="card">
+    <b>Mode:</b> @(plan.Enabled ? "Cluster" : "Single-node")<br />
+    <b>Node:</b> @plan.NodeName<br />
+    <b>Active nodes:</b> @plan.ActiveNodes<br />
+    <b>Queue shards:</b> @plan.QueueShards<br />
+    <span class="muted">@plan.Notes</span>
+</div>
+
+<table class="table">
+    <thead><tr><th>Node</th><th>Machine</th><th>Roles</th><th>Last seen UTC</th><th>Status</th></tr></thead>
+    <tbody>
+    @foreach (var node in nodes)
+    {
+        <tr>
+            <td>@node.NodeName</td>
+            <td>@node.Machine</td>
+            <td>@node.Roles</td>
+            <td>@node.LastSeenUtc.ToString("u")</td>
+            <td>@(node.IsActive ? "active" : "offline")</td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+@code {
+    private void Beat() => ClusterStore.Heartbeat();
+}

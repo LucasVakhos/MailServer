@@ -1,0 +1,19 @@
+@page "/sent"
+@inject MailStoreWebService Mail
+
+@if (!Session.IsLoggedIn) { <RedirectLogin /> }
+else
+{
+    <h1>Sent</h1>
+    <div class="card">
+        <table class="grid">
+            <thead><tr><th>#</th><th>Кому</th><th>Тема</th><th>Дата</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var m in Mail.List(Session.CurrentEmail, "Sent"))
+            {
+                <tr><td>@m.No</td><td>@m.To</td><td>@m.Subject</td><td>@m.Date</td><td><a href="/message/Sent/@Uri.EscapeDataString(m.FileName)">Открыть</a></td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

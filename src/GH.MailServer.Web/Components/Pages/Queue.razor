@@ -1,0 +1,23 @@
+@page "/queue"
+@inject QueueDashboardService QueueSvc
+@if (!Session.IsLoggedIn) { <RedirectLogin /> }
+else
+{
+    var c = QueueSvc.Counters();
+    <h1>Queue Dashboard</h1>
+    <div class="card toolbar">
+        <span class="pill">Pending: @c.Pending</span>
+        <span class="pill">Processing: @c.Processing</span>
+        <span class="pill ok">Sent: @c.Sent</span>
+        <span class="pill warn">Failed: @c.Failed</span>
+        <span class="pill danger">Bounced: @c.Bounced</span>
+    </div>
+    <div class="card">
+        <select class="input" style="max-width:220px" @bind="folder"><option>pending</option><option>processing</option><option>sent</option><option>failed</option><option>bounced</option></select>
+        <table class="grid">
+            <thead><tr><th>Файл</th><th>From</th><th>Recipient</th><th>Attempts</th><th>Next</th><th>Error</th></tr></thead>
+            <tbody>@foreach (var q in QueueSvc.List(folder)) { <tr><td>@q.File</td><td>@q.From</td><td>@q.Recipient</td><td>@q.Attempts</td><td>@q.NextAttemptUtc</td><td>@q.LastError</td></tr> }</tbody>
+        </table>
+    </div>
+}
+@code { string folder = "pending"; }

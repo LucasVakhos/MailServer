@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">GH MailServer</div>
+        <nav>
+            <a href="/mailbox/Inbox">Inbox</a>
+            <a href="/compose">Compose</a>
+            <a href="/mailbox/Sent">Sent</a>
+            <a href="/mailbox/Drafts">Drafts</a>
+            <a href="/mailbox/Spam">Spam</a>
+            <a href="/mailbox/Trash">Trash</a>
+            <a href="/queue">Queue</a>
+            <a href="/campaigns">Campaigns</a>
+            <a href="/contacts">Contacts</a>
+            <a href="/calendar">Calendar</a>
+            <a href="/rules">Rules</a>
+            <a href="/domains">Domains</a>
+            <a href="/users">Users</a>
+            <a href="/aliases">Aliases</a>
+            <a href="/analytics">Analytics</a>
+            <a href="/cluster">Cluster</a>
+            <a href="/imap-rfc">IMAP RFC</a>
+            <a href="/spam-lab">Spam Lab</a>
+            <a href="/reputation">Reputation</a>
+            <a href="/settings">Settings</a>
+        </nav>
+        <div class="userbox">
+            @if (Session.IsLoggedIn)
+            {
+                <div>@Session.CurrentEmail</div>
+                <button @onclick="Session.Logout">Logout</button>
+            }
+            else
+            {
+                <a href="/login">Login</a>
+            }
+        </div>
+    </aside>
+    <main class="content">@Body</main>
+</div>

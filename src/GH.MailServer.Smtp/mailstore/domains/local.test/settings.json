@@ -1,0 +1,6 @@
+{
+  "name": "local.test",
+  "enabled": true,
+  "catchAll": "",
+  "quotaMb": 1024
+}

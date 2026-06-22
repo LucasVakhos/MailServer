@@ -1,0 +1,12 @@
+@page "/campaigns"
+@inject CampaignDashboardService CampaignSvc
+@if (!Session.IsLoggedIn) { <RedirectLogin /> }
+else
+{
+    <h1>Campaigns</h1>
+    <div class="card">
+        <table class="grid"><thead><tr><th>Id</th><th>Path</th><th>Modified</th></tr></thead><tbody>
+        @foreach (var c in CampaignSvc.List()) { <tr><td>@c.Id</td><td>@c.Path</td><td>@c.Modified</td></tr> }
+        </tbody></table>
+    </div>
+}
