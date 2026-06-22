@@ -1,5 +1,10 @@
 using GH.MailServer.Web.Components;
 using GH.MailServer.Web.Services;
+using GH.MailServer.Web.Hubs;
+using GH.MailServer.Web.Services.Cluster;
+using GH.MailServer.Web.Services.Security;
+using GH.MailServer.Web.Services.Search;
+using GH.MailServer.Web.Services.Sieve;
 using Microsoft.AspNetCore.StaticFiles;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,9 +26,18 @@ builder.Services.AddSingleton<WebhookService>();
 builder.Services.AddSingleton<SenderReputationService>();
 builder.Services.AddSingleton<BayesianSpamClassifierService>();
 builder.Services.AddSingleton<ClusterNodeService>();
+builder.Services.AddSingleton<ClusterMetricsService>();
+builder.Services.AddSingleton<ClusterRealtimeService>();
 builder.Services.AddSingleton<ImapComplianceService>();
+builder.Services.AddSingleton<MailIndex>();
+builder.Services.AddSingleton<SearchService>();
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<RefreshTokenService>();
+builder.Services.AddSingleton<ImapAuthService>();
 builder.Services.AddSingleton<MailAnalyticsService>();
+builder.Services.AddSingleton<SieveRuleService>();
 builder.Services.AddHttpClient("webhooks");
+builder.Services.AddSignalR();
 
 var app = builder.Build();
 
@@ -31,9 +45,8 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
-
-app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseAntiforgery();
 
@@ -68,6 +81,13 @@ api.MapGet("/stats", (HttpContext http, ApiKeyService keys, QueueDashboardServic
     var auth = keys.Require(http, "stats.read");
     if (!auth.Success) return AuthError(auth);
     return Results.Ok(new { queue = queue.Counters(), utc = DateTimeOffset.UtcNow });
+});
+
+api.MapGet("/cluster/metrics", (HttpContext http, ApiKeyService keys, ClusterMetricsService metrics) =>
+{
+    var auth = keys.Require(http, "stats.read");
+    if (!auth.Success) return AuthError(auth);
+    return Results.Ok(metrics.GetSnapshot());
 });
 
 api.MapPost("/send", async (HttpContext http, ApiKeyService keys, OutboundQueueService queue, WebhookService hooks, ApiSendRequest request, CancellationToken ct) =>
@@ -307,6 +327,8 @@ api.MapPost("/api-keys", (HttpContext http, ApiKeyService keys, ApiCreateKeyRequ
 
 static IResult AuthError(ApiAuthResult auth) => Results.Json(new { error = auth.Error }, statusCode: auth.StatusCode);
 static string MaskKey(string key) => key.Length <= 8 ? "********" : key[..4] + "..." + key[^4..];
+
+app.MapHub<ClusterHub>("/clusterHub");
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

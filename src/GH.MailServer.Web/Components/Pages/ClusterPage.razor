@@ -1,0 +1,62 @@
+@page "/cluster"
+@inject ClusterNodeService ClusterStore
+@inject GH.MailServer.Web.Services.Cluster.ClusterMetricsService MetricsSvc
+
+<h1>Distributed Cluster</h1>
+
+<button @onclick="Beat">Heartbeat</button>
+
+@{
+    var plan = ClusterStore.GetPlan();
+    var nodes = ClusterStore.ListNodes();
+    var metrics = MetricsSvc.GetSnapshot();
+}
+
+<div class="card">
+    <b>Mode:</b> @(plan.Enabled ? "Cluster" : "Single-node")<br />
+    <b>Node:</b> @plan.NodeName<br />
+    <b>Active nodes:</b> @plan.ActiveNodes<br />
+    <b>Queue shards:</b> @plan.QueueShards<br />
+    <span class="muted">@plan.Notes</span>
+</div>
+
+<div class="card toolbar">
+    <span class="pill">SMTP connections: @metrics.Connections</span>
+    <span class="pill ok">Accepted: @metrics.Accepted</span>
+    <span class="pill warn">Greylist: @metrics.GreylistDeferrals</span>
+    <span class="pill danger">RBL rejects: @metrics.RblRejects</span>
+    <span class="pill danger">SPF rejects: @metrics.SpfRejects</span>
+    <span class="pill danger">DMARC rejects: @metrics.DmarcRejects</span>
+</div>
+
+<div class="card toolbar">
+    <span class="pill">Pending: @metrics.Pending</span>
+    <span class="pill">Processing: @metrics.Processing</span>
+    <span class="pill ok">Sent: @metrics.Sent</span>
+    <span class="pill warn">Failed: @metrics.Failed</span>
+    <span class="pill danger">Bounced: @metrics.Bounced</span>
+</div>
+
+<div class="card muted">
+    Metrics node: @metrics.NodeName / @metrics.HostName / updated: @(metrics.UpdatedUtc == DateTimeOffset.MinValue ? "not yet" : metrics.UpdatedUtc.ToString("u"))
+</div>
+
+<table class="table">
+    <thead><tr><th>Node</th><th>Machine</th><th>Roles</th><th>Last seen UTC</th><th>Status</th></tr></thead>
+    <tbody>
+    @foreach (var node in nodes)
+    {
+        <tr>
+            <td>@node.NodeName</td>
+            <td>@node.Machine</td>
+            <td>@node.Roles</td>
+            <td>@node.LastSeenUtc.ToString("u")</td>
+            <td>@(node.IsActive ? "active" : "offline")</td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+@code {
+    private void Beat() => ClusterStore.Heartbeat();
+}

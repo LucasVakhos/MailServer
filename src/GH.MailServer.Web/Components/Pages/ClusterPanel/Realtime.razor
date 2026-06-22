@@ -1,0 +1,22 @@
+
+@page "/cluster/realtime"
+
+<h3>Realtime Cluster Monitor</h3>
+
+<div id="metrics"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.0/signalr.min.js"></script>
+
+<script>
+const conn = new signalR.HubConnectionBuilder()
+    .withUrl("/clusterHub")
+    .build();
+
+conn.on("metrics", data => {
+    document.getElementById("metrics").innerText = JSON.stringify(data);
+});
+
+conn.start().then(() => {
+    conn.invoke("Subscribe");
+});
+</script>

@@ -1,41 +1,85 @@
 @inherits LayoutComponentBase
+@inject MailStoreWebService Mail
 
-<div class="shell">
-    <aside class="sidebar">
-        <div class="brand">GH MailServer</div>
-        <nav>
-            <a href="/mailbox/Inbox">Inbox</a>
-            <a href="/compose">Compose</a>
-            <a href="/mailbox/Sent">Sent</a>
-            <a href="/mailbox/Drafts">Drafts</a>
-            <a href="/mailbox/Spam">Spam</a>
-            <a href="/mailbox/Trash">Trash</a>
-            <a href="/queue">Queue</a>
-            <a href="/campaigns">Campaigns</a>
-            <a href="/contacts">Contacts</a>
-            <a href="/calendar">Calendar</a>
-            <a href="/rules">Rules</a>
-            <a href="/domains">Domains</a>
-            <a href="/users">Users</a>
-            <a href="/aliases">Aliases</a>
-            <a href="/analytics">Analytics</a>
-            <a href="/cluster">Cluster</a>
-            <a href="/imap-rfc">IMAP RFC</a>
-            <a href="/spam-lab">Spam Lab</a>
-            <a href="/reputation">Reputation</a>
-            <a href="/settings">Settings</a>
-        </nav>
-        <div class="userbox">
-            @if (Session.IsLoggedIn)
-            {
-                <div>@Session.CurrentEmail</div>
-                <button @onclick="Session.Logout">Logout</button>
-            }
-            else
-            {
-                <a href="/login">Login</a>
-            }
+<div class="mail-shell">
+    <aside class="mail-sidebar">
+        <div class="mail-sidebar__top">
+            <a class="mail-brand" href="/">
+                <span class="mail-brand__logo">GH</span>
+                <span class="mail-brand__text">MailServer</span>
+            </a>
+
+            <a class="compose-main-btn" href="/compose">
+                <span class="compose-main-btn__icon">✉</span>
+                <span>Написать</span>
+            </a>
         </div>
+
+        <nav class="mail-nav" aria-label="Почтовая навигация">
+            <div class="mail-nav__section">Почта</div>
+            @NavMail("/mailbox/Inbox", "📥", "Входящие", "Inbox")
+            @NavMail("/mailbox/Sent", "📤", "Отправленные", "Sent")
+            @NavMail("/mailbox/Drafts", "📝", "Черновики", "Drafts")
+            @NavMail("/mailbox/Spam", "🛡", "Спам", "Spam")
+            @NavMail("/mailbox/Trash", "🗑", "Корзина", "Trash")
+
+            <div class="mail-nav__section">Рабочее</div>
+            @NavItem("/queue", "⏳", "Очередь")
+            @NavItem("/campaigns", "📣", "Кампании")
+            @NavItem("/contacts", "👥", "Контакты")
+            @NavItem("/calendar", "📅", "Календарь")
+            @NavItem("/rules", "⚙", "Правила")
+            @NavItem("/sieve", "🧩", "Sieve")
+
+            <div class="mail-nav__section">Администрирование</div>
+            @NavItem("/domains", "🌐", "Домены")
+            @NavItem("/users", "👤", "Пользователи")
+            @NavItem("/aliases", "🔁", "Алиасы")
+            @NavItem("/analytics", "📊", "Аналитика")
+            @NavItem("/cluster", "🖥", "Кластер")
+            @NavItem("/imap-rfc", "📬", "IMAP RFC")
+            @NavItem("/spam-lab", "🧪", "Spam Lab")
+            @NavItem("/reputation", "⭐", "Репутация")
+            @NavItem("/settings", "🔧", "Настройки")
+        </nav>
     </aside>
-    <main class="content">@Body</main>
+
+    <section class="mail-workspace">
+        <Header />
+
+        <main class="content">@Body</main>
+    </section>
 </div>
+
+@code {
+    private RenderFragment NavItem(string href, string icon, string text) => @<a class="mail-nav__item" href="@href">
+        <span class="mail-nav__icon">@icon</span>
+        <span class="mail-nav__text">@text</span>
+    </a>;
+
+    private RenderFragment NavMail(string href, string icon, string text, string folder) => @<a class="mail-nav__item" href="@href" title="@text">
+        <span class="mail-nav__icon">@icon</span>
+        <span class="mail-nav__text">@text</span>
+        @if (TryGetUnreadCount(folder, out var unread) && unread > 0)
+        {
+            <span class="mail-nav__badge">@unread</span>
+        }
+    </a>;
+
+    private bool TryGetUnreadCount(string folder, out int unread)
+    {
+        unread = 0;
+        if (!Session.IsLoggedIn)
+            return false;
+
+        try
+        {
+            unread = Mail.List(Session.CurrentEmail, folder).Count(x => !x.IsRead);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}

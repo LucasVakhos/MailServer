@@ -1,0 +1,20 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gh-mailserver
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: gh-mailserver
+  template:
+    metadata:
+      labels:
+        app: gh-mailserver
+    spec:
+      containers:
+      - name: mailserver
+        image: ghmailserver:latest
+        ports:
+        - containerPort: 80

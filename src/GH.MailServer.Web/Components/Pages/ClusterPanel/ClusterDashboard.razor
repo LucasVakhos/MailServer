@@ -1,0 +1,28 @@
+@page "/cluster/control"
+
+@inject GH.MailServer.Web.Services.Cluster.ClusterMetricsService Metrics
+
+<h3>Cluster Control Panel</h3>
+
+@{
+    var snapshot = Metrics.GetSnapshot();
+    var totalMessages = snapshot.Pending + snapshot.Processing + snapshot.Sent + snapshot.Failed + snapshot.Bounced;
+}
+
+<div class="grid">
+    <div>Node: @snapshot.NodeName</div>
+    <div>Host: @snapshot.HostName</div>
+    <div>Total Messages: @totalMessages</div>
+    <div>Queued: @snapshot.Pending</div>
+    <div>Processing: @snapshot.Processing</div>
+    <div>Sent: @snapshot.Sent</div>
+    <div>Failed: @snapshot.Failed</div>
+    <div>Bounced: @snapshot.Bounced</div>
+    <div>SMTP connections: @snapshot.Connections</div>
+    <div>Accepted: @snapshot.Accepted</div>
+    <div>Greylist deferrals: @snapshot.GreylistDeferrals</div>
+    <div>RBL rejects: @snapshot.RblRejects</div>
+    <div>SPF rejects: @snapshot.SpfRejects</div>
+    <div>DMARC rejects: @snapshot.DmarcRejects</div>
+    <div>Updated UTC: @(snapshot.UpdatedUtc == DateTimeOffset.MinValue ? "n/a" : snapshot.UpdatedUtc.ToString("yyyy-MM-dd HH:mm:ss"))</div>
+</div>

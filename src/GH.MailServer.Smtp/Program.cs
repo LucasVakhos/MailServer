@@ -24,6 +24,8 @@ internal static class Program
         Directory.CreateDirectory(options.MailServer.QueuePath);
         Directory.CreateDirectory(options.MailServer.CampaignsPath);
         Directory.CreateDirectory(options.MailServer.TemplatesPath);
+        Directory.CreateDirectory(Path.Combine(options.MailServer.StorePath, "sieve"));
+        Directory.CreateDirectory(Path.Combine(options.MailServer.StorePath, "autoresponder-queue"));
 
         SeedFiles.Ensure(options);
 
@@ -52,6 +54,8 @@ internal static class Program
         Console.WriteLine("  spf check <ip> <mail-from> [helo] - test SPF record");
         Console.WriteLine("  dmarc dns [domain]    - print DMARC DNS TXT record");
         Console.WriteLine("  bounce scan           - create bounce reports for failed queue items");
+        Console.WriteLine("  rbl check <ip>        - check IP against configured RBL zones");
+        Console.WriteLine("  metrics               - print cluster SMTP metrics");
         Console.WriteLine("  quit                  - stop server");
         Console.WriteLine();
 
@@ -144,6 +148,20 @@ internal static class Program
                 Console.WriteLine($"Bounce reports created: {count}");
                 continue;
             }
+            if (line.StartsWith("rbl check", StringComparison.OrdinalIgnoreCase))
+            {
+                var ip = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(2);
+                if (string.IsNullOrWhiteSpace(ip)) { Console.WriteLine("Usage: rbl check <ip>"); continue; }
+                var rbl = await RblChecker.CheckAsync(ip, options.MailServer.RblZones, CancellationToken.None);
+                Console.WriteLine(rbl.IsListed ? $"LISTED: {rbl.Zone} {rbl.Response}" : "not listed");
+                continue;
+            }
+            if (line.Equals("metrics", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(options.MailServer.ClusterMetricsPath)) { Console.WriteLine("No metrics yet."); continue; }
+                Console.WriteLine(File.ReadAllText(options.MailServer.ClusterMetricsPath));
+                continue;
+            }
             Console.WriteLine("Unknown command.");
         }
     }
@@ -181,6 +199,8 @@ internal sealed class AppConfig
         MailServer.TemplatesPath = Full(MailServer.TemplatesPath);
         MailServer.SuppressionListPath = Full(MailServer.SuppressionListPath);
         MailServer.DkimPrivateKeyPath = Full(MailServer.DkimPrivateKeyPath);
+        MailServer.GreylistPath = Full(MailServer.GreylistPath);
+        MailServer.ClusterMetricsPath = Full(MailServer.ClusterMetricsPath);
     }
 
     private static string Full(string path) => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(AppContext.BaseDirectory, path));
@@ -199,6 +219,7 @@ internal sealed class MailServerOptions
     public string TemplatesPath { get; set; } = "templates";
     public string SuppressionListPath { get; set; } = "suppression.txt";
     public long MaxMessageSizeBytes { get; set; } = 10 * 1024 * 1024;
+    public long MaxMessageBytes { get; set; } = 10 * 1024 * 1024;
     public List<string> AllowedDomains { get; set; } = ["local.test", "localhost"];
     public bool AllowOutboundFromAuthenticatedUsers { get; set; } = true;
     public int MaxRecipientsPerMessage { get; set; } = 50;
@@ -215,10 +236,23 @@ internal sealed class MailServerOptions
     public string DkimDomain { get; set; } = "local.test";
     public string DkimSelector { get; set; } = "gh";
     public string DkimPrivateKeyPath { get; set; } = "dkim-private.pem";
+    public bool AuthResultsEnabled { get; set; } = true;
     public bool SpfCheckEnabled { get; set; } = true;
+    public bool DkimCheckEnabled { get; set; } = true;
+    public bool DmarcCheckEnabled { get; set; } = true;
+    public bool DmarcRejectEnabled { get; set; } = false;
     public string DmarcPolicy { get; set; } = "quarantine";
     public string DmarcReportMailTo { get; set; } = "postmaster@local.test";
     public string BouncePostmaster { get; set; } = "postmaster@local.test";
+    public bool GreylistingEnabled { get; set; } = true;
+    public int GreylistDelayMinutes { get; set; } = 5;
+    public string GreylistPath { get; set; } = "greylist.json";
+    public bool RblEnabled { get; set; } = true;
+    public List<string> RblZones { get; set; } = ["zen.spamhaus.org", "bl.spamcop.net"];
+    public string ClusterMetricsPath { get; set; } = "cluster-metrics.json";
+    public bool SieveEnabled { get; set; } = true;
+    public double SpamFolderScore { get; set; } = 5.0;
+    public bool VacationAutoResponderEnabled { get; set; } = true;
 }
 
 
@@ -251,11 +285,21 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
         var session = new ImapSession();
         await writer.WriteLineAsync($"* OK {_options.HostName} GH.MailServer IMAP4rev1 ready");
 
+        string? idleTag = null;
         while (!ct.IsCancellationRequested)
         {
             var line = await reader.ReadLineAsync(ct);
             if (line is null)
                 break;
+
+            if (session.IsIdle && line.Equals("DONE", StringComparison.OrdinalIgnoreCase))
+            {
+                session.IsIdle = false;
+                await writer.WriteLineAsync($"{idleTag ?? "A000"} OK IDLE terminated");
+                idleTag = null;
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
@@ -272,7 +316,7 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
 
             if (command == "CAPABILITY")
             {
-                await writer.WriteLineAsync("* CAPABILITY IMAP4rev1 AUTH=PLAIN UIDPLUS");
+                await writer.WriteLineAsync("* CAPABILITY IMAP4rev1 AUTH=PLAIN UIDPLUS MOVE IDLE QUOTA");
                 await writer.WriteLineAsync($"{tag} OK CAPABILITY completed");
             }
             else if (command == "NOOP")
@@ -313,49 +357,45 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
             }
             else if (command == "SELECT" || command == "EXAMINE")
             {
-                var mailbox = NormalizeMailbox(args);
-                if (!string.Equals(mailbox, "Inbox", StringComparison.OrdinalIgnoreCase))
-                {
-                    await writer.WriteLineAsync($"{tag} NO Mailbox not found");
-                    continue;
-                }
-
-                session.SelectedMailbox = "Inbox";
-                session.Messages = mailStore.ListMessages(session.User.Email, "Inbox").ToList();
-                var uidValidity = Math.Abs(session.User.Email.ToUpperInvariant().GetHashCode());
-                var uidNext = session.Messages.Count == 0 ? 1 : session.Messages.Max(x => x.Uid) + 1;
-                await writer.WriteLineAsync($"* {session.Messages.Count} EXISTS");
-                await writer.WriteLineAsync("* 0 RECENT");
-                await writer.WriteLineAsync("* FLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft)");
-                await writer.WriteLineAsync("* OK [PERMANENTFLAGS (\\Seen \\Deleted)] Limited flags supported");
-                await writer.WriteLineAsync($"* OK [UIDVALIDITY {uidValidity}] UIDs valid");
-                await writer.WriteLineAsync($"* OK [UIDNEXT {uidNext}] Predicted next UID");
-                await writer.WriteLineAsync($"{tag} OK [{(command == "EXAMINE" ? "READ-ONLY" : "READ-WRITE")}] {command} completed");
+                await SelectMailboxAsync(writer, tag, session, args, command);
             }
             else if (command == "FETCH")
             {
                 await FetchAsync(writer, tag, session, args, byUid: false);
             }
-            else if (command == "UID")
-            {
-                var uidParts = SplitCommand(args);
-                if (uidParts.Length >= 2 && uidParts[0].Equals("FETCH", StringComparison.OrdinalIgnoreCase))
-                {
-                    var fetchArgs = args[(args.IndexOf(uidParts[0], StringComparison.Ordinal) + uidParts[0].Length)..].Trim();
-                    await FetchAsync(writer, tag, session, fetchArgs, byUid: true);
-                }
-                else
-                {
-                    await writer.WriteLineAsync($"{tag} BAD UID command not implemented");
-                }
-            }
             else if (command == "STORE")
             {
-                await writer.WriteLineAsync($"{tag} OK STORE completed");
+                await StoreAsync(writer, tag, session, args, byUid: false);
+            }
+            else if (command == "SEARCH")
+            {
+                await SearchAsync(writer, tag, session, args, byUid: false);
+            }
+            else if (command == "COPY")
+            {
+                await CopyAsync(writer, tag, session, args, byUid: false, move: false);
+            }
+            else if (command == "MOVE")
+            {
+                await CopyAsync(writer, tag, session, args, byUid: false, move: true);
+            }
+            else if (command == "UID")
+            {
+                await UidCommandAsync(writer, tag, session, args);
             }
             else if (command == "EXPUNGE")
             {
-                await writer.WriteLineAsync($"{tag} OK EXPUNGE completed");
+                await ExpungeAsync(writer, tag, session);
+            }
+            else if (command == "IDLE")
+            {
+                idleTag = tag;
+                session.IsIdle = true;
+                await writer.WriteLineAsync("+ idling");
+            }
+            else if (command == "GETQUOTA" || command == "GETQUOTAROOT")
+            {
+                await QuotaAsync(writer, tag, session);
             }
             else
             {
@@ -364,9 +404,44 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
         }
     }
 
+    private async Task SelectMailboxAsync(StreamWriter writer, string tag, ImapSession session, string args, string command)
+    {
+        var mailbox = NormalizeMailbox(args);
+        session.SelectedMailbox = mailbox;
+        session.Messages = mailStore.ListMessages(session.User!.Email, mailbox).ToList();
+        var uidValidity = Math.Abs((session.User.Email + ":" + mailbox).ToUpperInvariant().GetHashCode());
+        var uidNext = session.Messages.Count == 0 ? 1 : session.Messages.Max(x => x.Uid) + 1;
+        await writer.WriteLineAsync($"* {session.Messages.Count(x => !x.Deleted)} EXISTS");
+        await writer.WriteLineAsync("* 0 RECENT");
+        await writer.WriteLineAsync("* FLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft)");
+        await writer.WriteLineAsync("* OK [PERMANENTFLAGS (\\Seen \\Answered \\Flagged \\Deleted)] Flags supported");
+        await writer.WriteLineAsync($"* OK [UIDVALIDITY {uidValidity}] UIDs valid");
+        await writer.WriteLineAsync($"* OK [UIDNEXT {uidNext}] Predicted next UID");
+        await writer.WriteLineAsync($"{tag} OK [{(command == "EXAMINE" ? "READ-ONLY" : "READ-WRITE")}] {command} completed");
+    }
+
+    private async Task UidCommandAsync(StreamWriter writer, string tag, ImapSession session, string args)
+    {
+        var uidParts = SplitCommand(args);
+        if (uidParts.Length < 2)
+        {
+            await writer.WriteLineAsync($"{tag} BAD UID expects subcommand");
+            return;
+        }
+
+        var sub = uidParts[0].ToUpperInvariant();
+        var rest = args[(args.IndexOf(uidParts[0], StringComparison.Ordinal) + uidParts[0].Length)..].Trim();
+        if (sub == "FETCH") await FetchAsync(writer, tag, session, rest, byUid: true);
+        else if (sub == "STORE") await StoreAsync(writer, tag, session, rest, byUid: true);
+        else if (sub == "SEARCH") await SearchAsync(writer, tag, session, rest, byUid: true);
+        else if (sub == "COPY") await CopyAsync(writer, tag, session, rest, byUid: true, move: false);
+        else if (sub == "MOVE") await CopyAsync(writer, tag, session, rest, byUid: true, move: true);
+        else await writer.WriteLineAsync($"{tag} BAD UID {sub} not implemented");
+    }
+
     private async Task FetchAsync(StreamWriter writer, string tag, ImapSession session, string args, bool byUid)
     {
-        if (session.User is null || session.SelectedMailbox is null)
+        if (!EnsureSelected(session))
         {
             await writer.WriteLineAsync($"{tag} NO Select mailbox first");
             return;
@@ -379,12 +454,14 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
             return;
         }
 
-        var selected = SelectMessages(session.Messages, parts[0], byUid).ToList();
+        var selected = SelectMessages(session.Messages.Where(x => !x.Deleted).ToList(), parts[0], byUid).ToList();
         var wantsBody = args.Contains("BODY[]", StringComparison.OrdinalIgnoreCase) || args.Contains("RFC822", StringComparison.OrdinalIgnoreCase);
         var wantsHeader = args.Contains("BODY.PEEK[HEADER]", StringComparison.OrdinalIgnoreCase) || args.Contains("BODY[HEADER]", StringComparison.OrdinalIgnoreCase);
 
         foreach (var message in selected)
         {
+            var flags = BuildFlags(message);
+            var modSeq = $"MODSEQ ({message.ModSeq})";
             var text = mailStore.ReadMessageText(message);
             if (wantsHeader)
                 text = text.Split("\r\n\r\n", 2, StringSplitOptions.None)[0] + "\r\n\r\n";
@@ -393,17 +470,186 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
             {
                 var bytes = Encoding.UTF8.GetByteCount(text);
                 var bodyName = wantsHeader ? "BODY[HEADER]" : "BODY[]";
-                await writer.WriteLineAsync($"* {message.Sequence} FETCH (UID {message.Uid} RFC822.SIZE {message.Size} {bodyName} {{{bytes}}}");
+                await writer.WriteLineAsync($"* {message.Sequence} FETCH (UID {message.Uid} RFC822.SIZE {message.Size} FLAGS ({flags}) {modSeq} {bodyName} {{{bytes}}}");
                 await writer.WriteAsync(text);
                 await writer.WriteLineAsync(")");
             }
             else
             {
-                await writer.WriteLineAsync($"* {message.Sequence} FETCH (UID {message.Uid} RFC822.SIZE {message.Size} FLAGS ())");
+                await writer.WriteLineAsync($"* {message.Sequence} FETCH (UID {message.Uid} RFC822.SIZE {message.Size} FLAGS ({flags}) {modSeq})");
             }
         }
 
         await writer.WriteLineAsync($"{tag} OK FETCH completed");
+    }
+
+    private async Task StoreAsync(StreamWriter writer, string tag, ImapSession session, string args, bool byUid)
+    {
+        if (!EnsureSelected(session))
+        {
+            await writer.WriteLineAsync($"{tag} NO Select mailbox first");
+            return;
+        }
+
+        var parts = SplitCommand(args);
+        if (parts.Length < 3)
+        {
+            await writer.WriteLineAsync($"{tag} BAD STORE expects set, operation and flags");
+            return;
+        }
+
+        var selected = SelectMessages(session.Messages, parts[0], byUid).ToList();
+        var mode = parts[1].ToUpperInvariant();
+        var flags = ParseFlags(string.Join(' ', parts.Skip(2)));
+
+        foreach (var msg in selected)
+        {
+            var updated = ApplyFlags(msg, flags, mode);
+            mailStore.UpdateFlags(updated);
+            ReplaceSessionMessage(session, updated);
+            await writer.WriteLineAsync($"* {updated.Sequence} FETCH (UID {updated.Uid} FLAGS ({BuildFlags(updated)}) MODSEQ ({updated.ModSeq}))");
+        }
+
+        await writer.WriteLineAsync($"{tag} OK STORE completed");
+    }
+
+    private async Task SearchAsync(StreamWriter writer, string tag, ImapSession session, string args, bool byUid)
+    {
+        if (!EnsureSelected(session))
+        {
+            await writer.WriteLineAsync($"{tag} NO Select mailbox first");
+            return;
+        }
+
+        IEnumerable<MailMessageInfo> query = session.Messages.Where(x => !x.Deleted);
+        if (args.Contains("UNSEEN", StringComparison.OrdinalIgnoreCase)) query = query.Where(x => !x.Seen);
+        if (args.Contains("SEEN", StringComparison.OrdinalIgnoreCase)) query = query.Where(x => x.Seen);
+        if (args.Contains("FLAGGED", StringComparison.OrdinalIgnoreCase)) query = query.Where(x => x.Flagged);
+        if (args.Contains("ANSWERED", StringComparison.OrdinalIgnoreCase)) query = query.Where(x => x.Answered);
+        if (args.Contains("DELETED", StringComparison.OrdinalIgnoreCase)) query = session.Messages.Where(x => x.Deleted);
+
+        var result = query.Select(x => byUid ? x.Uid : x.Sequence).OrderBy(x => x);
+        await writer.WriteLineAsync($"* SEARCH {string.Join(' ', result)}");
+        await writer.WriteLineAsync($"{tag} OK SEARCH completed");
+    }
+
+    private async Task CopyAsync(StreamWriter writer, string tag, ImapSession session, string args, bool byUid, bool move)
+    {
+        if (!EnsureSelected(session))
+        {
+            await writer.WriteLineAsync($"{tag} NO Select mailbox first");
+            return;
+        }
+
+        var parts = SplitCommand(args);
+        if (parts.Length < 2)
+        {
+            await writer.WriteLineAsync($"{tag} BAD {(move ? "MOVE" : "COPY")} expects set and target mailbox");
+            return;
+        }
+
+        var target = NormalizeMailbox(parts[1]);
+        var selected = SelectMessages(session.Messages.Where(x => !x.Deleted).ToList(), parts[0], byUid).ToList();
+        var copied = mailStore.CopyMessages(session.User!.Email, selected, target).ToList();
+
+        if (move)
+        {
+            foreach (var msg in selected)
+            {
+                var deleted = msg with { Deleted = true, ModSeq = msg.ModSeq + 1 };
+                mailStore.UpdateFlags(deleted);
+                ReplaceSessionMessage(session, deleted);
+            }
+            await ExpungeAsync(writer, tag, session, finalResponse: false);
+        }
+
+        var first = copied.Count == 0 ? 0 : copied.Min(x => x.Uid);
+        var last = copied.Count == 0 ? 0 : copied.Max(x => x.Uid);
+        await writer.WriteLineAsync($"{tag} OK [COPYUID 1 {string.Join(',', selected.Select(x => x.Uid))} {first}:{last}] {(move ? "MOVE" : "COPY")} completed");
+    }
+
+    private async Task ExpungeAsync(StreamWriter writer, string tag, ImapSession session, bool finalResponse = true)
+    {
+        if (!EnsureSelected(session))
+        {
+            await writer.WriteLineAsync($"{tag} NO Select mailbox first");
+            return;
+        }
+
+        var deleted = session.Messages.Where(x => x.Deleted).OrderBy(x => x.Sequence).ToList();
+        foreach (var msg in deleted)
+        {
+            mailStore.DeleteMessage(msg);
+            await writer.WriteLineAsync($"* {msg.Sequence} EXPUNGE");
+        }
+
+        session.Messages = mailStore.ListMessages(session.User!.Email, session.SelectedMailbox!).ToList();
+        if (finalResponse)
+            await writer.WriteLineAsync($"{tag} OK EXPUNGE completed");
+    }
+
+    private async Task QuotaAsync(StreamWriter writer, string tag, ImapSession session)
+    {
+        if (session.User is null)
+        {
+            await writer.WriteLineAsync($"{tag} NO Authenticate first");
+            return;
+        }
+
+        var mailbox = session.SelectedMailbox ?? "Inbox";
+        var usedKb = mailStore.GetMailboxStorageBytes(session.User.Email, mailbox) / 1024;
+        var limitKb = Math.Max(1, _options.MaxMessageBytes * 1024L / 1024);
+        await writer.WriteLineAsync($"* QUOTAROOT {mailbox} ROOT");
+        await writer.WriteLineAsync($"* QUOTA ROOT (STORAGE {usedKb} {limitKb})");
+        await writer.WriteLineAsync($"{tag} OK GETQUOTA completed");
+    }
+
+    private static bool EnsureSelected(ImapSession session) => session.User is not null && session.SelectedMailbox is not null;
+
+    private static void ReplaceSessionMessage(ImapSession session, MailMessageInfo updated)
+    {
+        var index = session.Messages.FindIndex(x => x.Path == updated.Path);
+        if (index >= 0) session.Messages[index] = updated;
+    }
+
+    private static MailMessageInfo ApplyFlags(MailMessageInfo msg, IReadOnlySet<string> flags, string mode)
+    {
+        var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (msg.Seen) current.Add("\\Seen");
+        if (msg.Answered) current.Add("\\Answered");
+        if (msg.Deleted) current.Add("\\Deleted");
+        if (msg.Flagged) current.Add("\\Flagged");
+
+        if (mode.StartsWith('+')) current.UnionWith(flags);
+        else if (mode.StartsWith('-')) current.ExceptWith(flags);
+        else { current.Clear(); current.UnionWith(flags); }
+
+        return msg with
+        {
+            Seen = current.Contains("\\Seen"),
+            Answered = current.Contains("\\Answered"),
+            Deleted = current.Contains("\\Deleted"),
+            Flagged = current.Contains("\\Flagged"),
+            ModSeq = msg.ModSeq + 1
+        };
+    }
+
+    private static HashSet<string> ParseFlags(string value)
+    {
+        value = value.Replace("(", " ").Replace(")", " ");
+        return value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(x => x.StartsWith('\\'))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string BuildFlags(MailMessageInfo message)
+    {
+        var flags = new List<string>();
+        if (message.Seen) flags.Add("\\Seen");
+        if (message.Answered) flags.Add("\\Answered");
+        if (message.Deleted) flags.Add("\\Deleted");
+        if (message.Flagged) flags.Add("\\Flagged");
+        return string.Join(' ', flags);
     }
 
     private static IEnumerable<MailMessageInfo> SelectMessages(IReadOnlyList<MailMessageInfo> messages, string set, bool byUid)
@@ -465,7 +711,6 @@ internal sealed class ImapServer(IPAddress address, AppConfig config, UserStore 
             if (ch == '"')
             {
                 quoted = !quoted;
-                sb.Append(ch);
                 continue;
             }
             if (!quoted && char.IsWhiteSpace(ch))
@@ -498,11 +743,14 @@ internal sealed class ImapSession
     public LocalUser? User { get; set; }
     public string? SelectedMailbox { get; set; }
     public List<MailMessageInfo> Messages { get; set; } = [];
+    public bool IsIdle { get; set; }
 }
 
 internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore users, MailStore mailStore, QueueStore queueStore)
 {
     private readonly MailServerOptions _options = config.MailServer;
+    private readonly GreylistService _greylist = new(config.MailServer);
+    private readonly ClusterMetricsWriter _metrics = new(config.MailServer);
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -528,6 +776,17 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
         await using var writer = new StreamWriter(stream, Encoding.ASCII, leaveOpen: true) { NewLine = "\r\n", AutoFlush = true };
         var session = new SmtpSession();
         var remoteIp = ((IPEndPoint?)client.Client.RemoteEndPoint)?.Address?.ToString() ?? "127.0.0.1";
+        _metrics.Increment("smtp.connections");
+        if (_options.RblEnabled)
+        {
+            var rbl = await RblChecker.CheckAsync(remoteIp, _options.RblZones, cancellationToken);
+            if (rbl.IsListed)
+            {
+                _metrics.Increment("smtp.rbl.rejects");
+                await ReplyAsync(writer, 554, $"Rejected by RBL: {rbl.Zone}");
+                return;
+            }
+        }
         await ReplyAsync(writer, 220, $"{_options.HostName} GH.MailServer SMTP ready");
 
         while (!cancellationToken.IsCancellationRequested)
@@ -580,6 +839,16 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
                 var externalAllowed = session.AuthenticatedUser is not null && _options.AllowOutboundFromAuthenticatedUsers;
                 if (localDomain && local is null) { await ReplyAsync(writer, 550, "Mailbox does not exist"); continue; }
                 if (!localDomain && !externalAllowed) { await ReplyAsync(writer, 550, "Relay denied: authenticate first"); continue; }
+                if (_options.GreylistingEnabled && session.AuthenticatedUser is null && localDomain && !IsLocalDomain(session.From))
+                {
+                    var grey = _greylist.Check(remoteIp, session.From, recipient);
+                    if (!grey.Accepted)
+                    {
+                        _metrics.Increment("smtp.greylist.deferrals");
+                        await ReplyAsync(writer, 451, $"Greylisted; retry after {grey.RetryAfterSeconds} seconds");
+                        continue;
+                    }
+                }
                 session.To.Add(recipient);
                 await ReplyAsync(writer, 250, "Recipient OK");
             }
@@ -601,17 +870,33 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
                 }
                 if (tooLarge) { session.Data.Clear(); await ReplyAsync(writer, 552, "Message size exceeds fixed limit"); continue; }
 
-                if (_options.SpfCheckEnabled && session.AuthenticatedUser is null && !IsLocalDomain(session.From))
+                if (_options.AuthResultsEnabled && session.AuthenticatedUser is null && !IsLocalDomain(session.From))
                 {
-                    var spf = await SpfChecker.CheckAsync(remoteIp, session.From, session.Helo, cancellationToken);
-                    if (spf.Result == SpfResult.Fail)
+                    var auth = await MailAuthenticator.CheckAsync(
+                        _options,
+                        remoteIp,
+                        session.From,
+                        session.Helo ?? _options.HostName,
+                        string.Join("\r\n", session.Data) + "\r\n",
+                        cancellationToken);
+
+                    session.Data.Insert(0, auth.ToAuthenticationResultsHeader(_options.HostName));
+
+                    if (_options.DmarcRejectEnabled && auth.Dmarc.Result == DmarcResult.Fail && auth.Dmarc.Policy == "reject")
                     {
+                        _metrics.Increment("smtp.dmarc.rejects");
+                        await ReplyAsync(writer, 550, "DMARC policy reject");
+                        session.ResetEnvelope();
+                        continue;
+                    }
+
+                    if (_options.SpfCheckEnabled && auth.Spf.Result == SpfResult.Fail && auth.Dmarc.Policy == "reject")
+                    {
+                        _metrics.Increment("smtp.spf.rejects");
                         await ReplyAsync(writer, 550, "SPF check failed");
                         session.ResetEnvelope();
                         continue;
                     }
-                    if (spf.Result == SpfResult.SoftFail || spf.Result == SpfResult.Neutral)
-                        session.Data.Insert(0, $"X-GH-MailServer-SPF: {spf.ResultText}; client-ip={remoteIp}; envelope-from={session.From}");
                 }
 
                 var message = ReceivedMessage.FromSession(session, _options.HostName);
@@ -622,6 +907,7 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
                 if (externalRecipients.Length > 0)
                     foreach (var p in await queueStore.EnqueueAsync(message, externalRecipients, cancellationToken)) Console.WriteLine($"Queued: {p}");
                 session.ResetEnvelope();
+                _metrics.Increment("smtp.accepted");
                 await ReplyAsync(writer, 250, "Message accepted");
             }
             else if (upper == "RSET") { session.ResetEnvelope(); await ReplyAsync(writer, 250, "Reset OK"); }
@@ -716,7 +1002,49 @@ internal sealed class ReceivedMessage
         sb.Append(RawBody);
         return sb.ToString();
     }
+
+    public string ToEmlWithSieveTrace(SieveEvaluation evaluation)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Received: by {HostName} with GH.MailServer; {CreatedUtc:R}");
+        sb.AppendLine($"X-GH-MailServer-MessageId: {Id}");
+        sb.AppendLine($"X-GH-MailServer-Envelope-From: {From}");
+        sb.AppendLine($"X-GH-MailServer-Envelope-To: {string.Join(", ", To)}");
+        sb.AppendLine($"X-GH-Sieve-Mailbox: {evaluation.Mailbox}");
+        if (!string.IsNullOrWhiteSpace(evaluation.RuleName))
+            sb.AppendLine($"X-GH-Sieve-Rule: {evaluation.RuleName}");
+        if (evaluation.SpamScore is not null)
+            sb.AppendLine($"X-GH-Spam-Score-Parsed: {evaluation.SpamScore:0.##}");
+        sb.AppendLine();
+        sb.Append(RawBody);
+        return sb.ToString();
+    }
+
+    public string HeaderValue(string name)
+    {
+        using var reader = new StringReader(RawBody.Replace("\r\n", "\n"));
+        string? line;
+        var currentName = string.Empty;
+        var currentValue = new StringBuilder();
+        while ((line = reader.ReadLine()) is not null)
+        {
+            if (line.Length == 0) break;
+            if (line.StartsWith(' ') || line.StartsWith('\t'))
+            {
+                if (currentValue.Length > 0) currentValue.Append(' ').Append(line.Trim());
+                continue;
+            }
+            if (currentName.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return currentValue.ToString();
+            var colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            currentName = line[..colon].Trim();
+            currentValue.Clear().Append(line[(colon + 1)..].Trim());
+        }
+        return currentName.Equals(name, StringComparison.OrdinalIgnoreCase) ? currentValue.ToString() : string.Empty;
+    }
 }
+
 
 internal sealed class LocalUser
 {
@@ -755,11 +1083,15 @@ internal sealed class MailStore(string root)
         var result = new List<string>();
         foreach (var recipient in recipients.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var folder = GetMailboxFolder(recipient, "Inbox");
+            var sieve = SieveProcessor.Evaluate(root, recipient, message);
+            var mailbox = string.IsNullOrWhiteSpace(sieve.Mailbox) ? "Inbox" : sieve.Mailbox;
+            var folder = GetMailboxFolder(recipient, mailbox);
             Directory.CreateDirectory(folder);
             var emlPath = Path.Combine(folder, message.Id + ".eml");
-            await File.WriteAllTextAsync(emlPath, message.ToEml(), Encoding.UTF8, ct);
-            await AppendIndexAsync(folder, message, recipient, "Inbox", ct);
+            await File.WriteAllTextAsync(emlPath, message.ToEmlWithSieveTrace(sieve), Encoding.UTF8, ct);
+            WriteFlags(emlPath, new MailFlags(sieve.MarkSeen, false, false, false, 1));
+            await AppendIndexAsync(folder, message, recipient, mailbox, ct);
+            await SieveProcessor.QueueVacationReplyAsync(root, recipient, message, sieve, ct);
             result.Add(emlPath);
         }
         return result;
@@ -779,7 +1111,7 @@ internal sealed class MailStore(string root)
 
         var files = Directory.EnumerateFiles(folder, "*.eml")
             .OrderBy(File.GetCreationTimeUtc)
-            .Select((path, index) => new MailMessageInfo(index + 1, BuildUid(path), path, new FileInfo(path).Length))
+            .Select((path, index) => ToInfo(path, mailbox, index + 1))
             .ToList();
 
         return files;
@@ -790,6 +1122,51 @@ internal sealed class MailStore(string root)
         return File.ReadAllText(message.Path, Encoding.UTF8).Replace("\r\n", "\n").Replace("\n", "\r\n");
     }
 
+    public void UpdateFlags(MailMessageInfo message)
+    {
+        WriteFlags(message.Path, new MailFlags(message.Seen, message.Answered, message.Deleted, message.Flagged, message.ModSeq));
+    }
+
+    public IEnumerable<MailMessageInfo> CopyMessages(string email, IEnumerable<MailMessageInfo> messages, string targetMailbox)
+    {
+        var targetFolder = GetMailboxFolder(email, targetMailbox);
+        Directory.CreateDirectory(targetFolder);
+        var result = new List<MailMessageInfo>();
+        var sequence = ListMessages(email, targetMailbox).Count + 1;
+
+        foreach (var message in messages)
+        {
+            var newName = $"{Path.GetFileNameWithoutExtension(message.Path)}-{Guid.NewGuid():N}.eml";
+            var targetPath = Path.Combine(targetFolder, newName);
+            File.Copy(message.Path, targetPath, overwrite: false);
+            WriteFlags(targetPath, new MailFlags(message.Seen, message.Answered, false, message.Flagged, 1));
+            result.Add(ToInfo(targetPath, targetMailbox, sequence++));
+        }
+
+        return result;
+    }
+
+    public void DeleteMessage(MailMessageInfo message)
+    {
+        if (File.Exists(message.Path)) File.Delete(message.Path);
+        var flagsPath = FlagsPath(message.Path);
+        if (File.Exists(flagsPath)) File.Delete(flagsPath);
+    }
+
+    public long GetMailboxStorageBytes(string email, string mailbox)
+    {
+        var folder = GetMailboxFolder(email, mailbox);
+        if (!Directory.Exists(folder)) return 0;
+        return Directory.EnumerateFiles(folder, "*.eml").Sum(x => new FileInfo(x).Length);
+    }
+
+    private static MailMessageInfo ToInfo(string path, string mailbox, int sequence)
+    {
+        var flags = ReadFlags(path);
+        return new MailMessageInfo(sequence, BuildUid(path), path, new FileInfo(path).Length, mailbox,
+            flags.Seen, flags.Answered, flags.Deleted, flags.Flagged, flags.ModSeq == 0 ? 1 : flags.ModSeq);
+    }
+
     private static long BuildUid(string path)
     {
         var name = Path.GetFileNameWithoutExtension(path);
@@ -798,6 +1175,27 @@ internal sealed class MailStore(string root)
         var uid = BitConverter.ToUInt32(bytes, 0);
         return uid == 0 ? 1 : uid;
     }
+
+    private static MailFlags ReadFlags(string emlPath)
+    {
+        var path = FlagsPath(emlPath);
+        if (!File.Exists(path)) return new MailFlags(false, false, false, false, 1);
+        try
+        {
+            return JsonSerializer.Deserialize<MailFlags>(File.ReadAllText(path), JsonOptions.Default) ?? new MailFlags(false, false, false, false, 1);
+        }
+        catch
+        {
+            return new MailFlags(false, false, false, false, 1);
+        }
+    }
+
+    private static void WriteFlags(string emlPath, MailFlags flags)
+    {
+        File.WriteAllText(FlagsPath(emlPath), JsonSerializer.Serialize(flags, JsonOptions.Default), Encoding.UTF8);
+    }
+
+    private static string FlagsPath(string emlPath) => emlPath + ".flags.json";
 
     private static async Task AppendIndexAsync(string folder, ReceivedMessage message, string recipient, string mailbox, CancellationToken ct)
     {
@@ -814,7 +1212,178 @@ internal sealed class MailStore(string root)
     }
 }
 
-internal sealed record MailMessageInfo(int Sequence, long Uid, string Path, long Size);
+internal sealed record MailMessageInfo(int Sequence, long Uid, string Path, long Size, string Mailbox, bool Seen, bool Answered, bool Deleted, bool Flagged, uint ModSeq);
+internal sealed record MailFlags(bool Seen, bool Answered, bool Deleted, bool Flagged, uint ModSeq);
+
+
+internal sealed record SieveEvaluation(string Mailbox, string? RuleName, bool MarkSeen, double? SpamScore, bool VacationReply);
+
+internal sealed class SieveRuleFile
+{
+    public bool Enabled { get; set; } = true;
+    public List<SieveRule> Rules { get; set; } = [];
+    public VacationRule Vacation { get; set; } = new();
+}
+
+internal sealed class SieveRule
+{
+    public bool Enabled { get; set; } = true;
+    public string Name { get; set; } = "Rule";
+    public string Field { get; set; } = "subject";
+    public string Contains { get; set; } = "";
+    public string Mailbox { get; set; } = "Inbox";
+    public bool MarkSeen { get; set; }
+    public bool Stop { get; set; } = true;
+    public double? SpamScoreMin { get; set; }
+}
+
+internal sealed class VacationRule
+{
+    public bool Enabled { get; set; }
+    public string Subject { get; set; } = "Auto reply";
+    public string Body { get; set; } = "I am away and will reply later.";
+    public int IntervalDays { get; set; } = 7;
+}
+
+internal static class SieveProcessor
+{
+    public static SieveEvaluation Evaluate(string storeRoot, string recipient, ReceivedMessage message)
+    {
+        var spamScore = ParseSpamScore(message);
+        if (spamScore >= 5.0)
+            return new SieveEvaluation("Spam", "Built-in spam score rule", false, spamScore, false);
+
+        var rules = Load(storeRoot, recipient);
+        if (!rules.Enabled)
+            return new SieveEvaluation("Inbox", null, false, spamScore, false);
+
+        foreach (var rule in rules.Rules.Where(x => x.Enabled))
+        {
+            if (rule.SpamScoreMin is not null && spamScore < rule.SpamScoreMin.Value)
+                continue;
+
+            if (rule.SpamScoreMin is null && !Matches(rule, message))
+                continue;
+
+            return new SieveEvaluation(NormalizeMailbox(rule.Mailbox), rule.Name, rule.MarkSeen, spamScore, ShouldVacationReply(rules, message));
+        }
+
+        return new SieveEvaluation("Inbox", null, false, spamScore, ShouldVacationReply(rules, message));
+    }
+
+    public static async Task QueueVacationReplyAsync(string storeRoot, string recipient, ReceivedMessage message, SieveEvaluation evaluation, CancellationToken ct)
+    {
+        if (!evaluation.VacationReply)
+            return;
+
+        var rules = Load(storeRoot, recipient);
+        if (!rules.Vacation.Enabled || string.IsNullOrWhiteSpace(message.From))
+            return;
+
+        var stateDir = Path.Combine(storeRoot, "vacation-state");
+        Directory.CreateDirectory(stateDir);
+        var key = MailStore.SafeName(recipient + "__" + message.From);
+        var statePath = Path.Combine(stateDir, key + ".txt");
+        var interval = TimeSpan.FromDays(Math.Max(1, rules.Vacation.IntervalDays));
+        if (File.Exists(statePath) && DateTimeOffset.TryParse(File.ReadAllText(statePath), out var last) && DateTimeOffset.UtcNow - last < interval)
+            return;
+
+        Directory.CreateDirectory(Path.Combine(storeRoot, "autoresponder-queue"));
+        var replyId = $"vacation-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
+        var replyPath = Path.Combine(storeRoot, "autoresponder-queue", replyId + ".eml");
+        var body = new StringBuilder();
+        body.AppendLine($"From: {recipient}");
+        body.AppendLine($"To: {message.From}");
+        body.AppendLine($"Subject: {rules.Vacation.Subject}");
+        body.AppendLine("Auto-Submitted: auto-replied");
+        body.AppendLine("Precedence: bulk");
+        body.AppendLine();
+        body.AppendLine(rules.Vacation.Body);
+        await File.WriteAllTextAsync(replyPath, body.ToString(), Encoding.UTF8, ct);
+        await File.WriteAllTextAsync(statePath, DateTimeOffset.UtcNow.ToString("O"), Encoding.UTF8, ct);
+    }
+
+    public static string WriteSample(string storeRoot, string email)
+    {
+        var path = RulesPath(storeRoot, email);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var sample = new SieveRuleFile
+        {
+            Enabled = true,
+            Vacation = new VacationRule
+            {
+                Enabled = false,
+                Subject = "Автоответ: меня нет на месте",
+                Body = "Спасибо за письмо. Я отвечу, когда вернусь.",
+                IntervalDays = 7
+            },
+            Rules =
+            [
+                new SieveRule { Name = "GitHub notifications", Field = "from", Contains = "github", Mailbox = "Notifications/GitHub" },
+                new SieveRule { Name = "Invoices", Field = "subject", Contains = "invoice", Mailbox = "Finance" },
+                new SieveRule { Name = "Spam score", SpamScoreMin = 5, Mailbox = "Spam", Stop = true }
+            ]
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(sample, JsonOptions.Default), Encoding.UTF8);
+        return path;
+    }
+
+    private static bool ShouldVacationReply(SieveRuleFile rules, ReceivedMessage message)
+    {
+        if (!rules.Vacation.Enabled) return false;
+        if (message.HeaderValue("Auto-Submitted").Length > 0) return false;
+        if (message.HeaderValue("Precedence").Contains("bulk", StringComparison.OrdinalIgnoreCase)) return false;
+        if (message.From.StartsWith("mailer-daemon@", StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static bool Matches(SieveRule rule, ReceivedMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(rule.Contains)) return false;
+        var value = rule.Field.ToLowerInvariant() switch
+        {
+            "from" => message.HeaderValue("From") + " " + message.From,
+            "to" => message.HeaderValue("To") + " " + string.Join(' ', message.To),
+            "subject" => message.HeaderValue("Subject"),
+            "body" => BodyOnly(message.RawBody),
+            var f when f.StartsWith("header:") => message.HeaderValue(rule.Field[7..]),
+            _ => message.HeaderValue(rule.Field)
+        };
+        return value.Contains(rule.Contains, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static SieveRuleFile Load(string storeRoot, string email)
+    {
+        var path = RulesPath(storeRoot, email);
+        if (!File.Exists(path)) return new SieveRuleFile();
+        try { return JsonSerializer.Deserialize<SieveRuleFile>(File.ReadAllText(path), JsonOptions.Default) ?? new SieveRuleFile(); }
+        catch { return new SieveRuleFile(); }
+    }
+
+    private static string RulesPath(string storeRoot, string email) => Path.Combine(storeRoot, "sieve", MailStore.SafeName(email) + ".json");
+    private static string NormalizeMailbox(string mailbox) => string.IsNullOrWhiteSpace(mailbox) ? "Inbox" : mailbox.Trim().Trim('/').Replace('\\', '/');
+
+    private static string BodyOnly(string raw)
+    {
+        var normalized = raw.Replace("\r\n", "\n");
+        var index = normalized.IndexOf("\n\n", StringComparison.Ordinal);
+        return index < 0 ? normalized : normalized[(index + 2)..];
+    }
+
+    private static double ParseSpamScore(ReceivedMessage message)
+    {
+        var values = new[] { message.HeaderValue("X-GH-Spam-Score"), message.HeaderValue("X-Spam-Score") };
+        foreach (var value in values)
+        {
+            var m = Regex.Match(value ?? string.Empty, @"[-+]?[0-9]+([\.,][0-9]+)?");
+            if (m.Success && double.TryParse(m.Value.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var score))
+                return score;
+        }
+        var auth = message.HeaderValue("Authentication-Results");
+        if (auth.Contains("dmarc=fail", StringComparison.OrdinalIgnoreCase)) return 5.0;
+        return 0;
+    }
+}
 
 internal sealed class QueueStore(string root)
 {
@@ -869,6 +1438,7 @@ internal sealed class QueueStore(string root)
     public void MarkSent(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, Sent, item);
     public void MarkFailed(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, Failed, item);
     public void MarkBounced(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, Bounced, item);
+    public void ReturnPending(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, Pending, item);
     public void RetryLater(string processingPath, QueueItem item)
     {
         item.NextAttemptUtc = DateTimeOffset.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, Math.Max(1, item.Attempts))));
@@ -926,7 +1496,7 @@ internal sealed class OutboundWorker(AppConfig config, QueueStore queue)
     private async Task ProcessAsync(string path, CancellationToken ct)
     {
         var item = queue.Read(path);
-        if (item.NextAttemptUtc > DateTimeOffset.UtcNow) { queue.RetryLater(path, item); return; }
+        if (item.NextAttemptUtc > DateTimeOffset.UtcNow) { queue.ReturnPending(path, item); return; }
         await RateLimitAsync(ct);
         item.Attempts++;
         try
@@ -941,7 +1511,12 @@ internal sealed class OutboundWorker(AppConfig config, QueueStore queue)
         catch (Exception ex)
         {
             item.LastError = ex.Message;
-            if (item.Attempts >= _options.MaxDeliveryAttempts) queue.MarkFailed(path, item); else queue.RetryLater(path, item);
+            if (item.Attempts >= _options.MaxDeliveryAttempts)
+            {
+                queue.MarkFailed(path, item);
+                BounceProcessor.CreateBounceReports(_options);
+            }
+            else queue.RetryLater(path, item);
             Console.WriteLine($"Delivery failed: {item.Recipient} / {ex.Message}");
         }
     }
@@ -1476,6 +2051,227 @@ internal static class MxResolver
 }
 
 
+
+internal enum DkimCheckResult { None, Pass, Fail, TempError, PermError }
+internal enum DmarcResult { None, Pass, Fail, TempError, PermError }
+
+internal sealed record DkimAuthenticationResult(DkimCheckResult Result, string ResultText, string Domain, string Selector, string Reason);
+internal sealed record DmarcAuthenticationResult(DmarcResult Result, string ResultText, string Domain, string Policy, string Reason);
+
+internal sealed record MailAuthenticationResult(
+    SpfCheckResult Spf,
+    DkimAuthenticationResult Dkim,
+    DmarcAuthenticationResult Dmarc,
+    string ClientIp,
+    string MailFrom,
+    string Helo)
+{
+    public string ToAuthenticationResultsHeader(string authServerId)
+    {
+        var sb = new StringBuilder();
+        sb.Append("Authentication-Results: ").Append(HeaderToken(authServerId));
+        sb.Append("; spf=").Append(Spf.ResultText);
+        sb.Append(" smtp.mailfrom=").Append(HeaderToken(MailFrom));
+        sb.Append(" smtp.helo=").Append(HeaderToken(Helo));
+        sb.Append(" client-ip=").Append(HeaderToken(ClientIp));
+        sb.Append("; dkim=").Append(Dkim.ResultText);
+        if (!string.IsNullOrWhiteSpace(Dkim.Domain)) sb.Append(" header.d=").Append(HeaderToken(Dkim.Domain));
+        if (!string.IsNullOrWhiteSpace(Dkim.Selector)) sb.Append(" header.s=").Append(HeaderToken(Dkim.Selector));
+        if (!string.IsNullOrWhiteSpace(Dkim.Reason)) sb.Append(" reason=\"").Append(EscapeQuoted(Dkim.Reason)).Append('\"');
+        sb.Append("; dmarc=").Append(Dmarc.ResultText);
+        if (!string.IsNullOrWhiteSpace(Dmarc.Domain)) sb.Append(" header.from=").Append(HeaderToken(Dmarc.Domain));
+        if (!string.IsNullOrWhiteSpace(Dmarc.Policy)) sb.Append(" policy.dmarc=").Append(HeaderToken(Dmarc.Policy));
+        if (!string.IsNullOrWhiteSpace(Dmarc.Reason)) sb.Append(" reason=\"").Append(EscapeQuoted(Dmarc.Reason)).Append('\"');
+        return FoldHeader(sb.ToString());
+    }
+
+    private static string HeaderToken(string value)
+    {
+        value = value.Trim();
+        return Regex.IsMatch(value, "^[A-Za-z0-9_.@:+/-]+$") ? value : "\"" + EscapeQuoted(value) + "\"";
+    }
+
+    private static string EscapeQuoted(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    private static string FoldHeader(string header)
+    {
+        const int max = 998;
+        if (header.Length <= 160)
+            return header;
+
+        var parts = header.Split("; ");
+        var sb = new StringBuilder(parts[0]);
+        foreach (var part in parts.Skip(1))
+        {
+            if (sb.Length + part.Length + 3 > max)
+                sb.Append(";");
+            sb.Append("\r\n	; ").Append(part);
+        }
+        return sb.ToString();
+    }
+}
+
+internal static class MailAuthenticator
+{
+    public static async Task<MailAuthenticationResult> CheckAsync(MailServerOptions options, string clientIp, string mailFrom, string helo, string eml, CancellationToken ct)
+    {
+        var spf = options.SpfCheckEnabled
+            ? await SpfChecker.CheckAsync(clientIp, mailFrom, helo, ct)
+            : new SpfCheckResult(SpfResult.None, "none", AuthDomain.Extract(mailFrom), "");
+
+        var dkim = options.DkimCheckEnabled
+            ? DkimVerifier.Check(eml)
+            : new DkimAuthenticationResult(DkimCheckResult.None, "none", "", "", "disabled");
+
+        var dmarc = options.DmarcCheckEnabled
+            ? await DmarcEvaluator.CheckAsync(mailFrom, eml, spf, dkim, ct)
+            : new DmarcAuthenticationResult(DmarcResult.None, "none", AuthDomain.Extract(mailFrom), "none", "disabled");
+
+        return new MailAuthenticationResult(spf, dkim, dmarc, clientIp, mailFrom, helo);
+    }
+}
+
+internal static class DkimVerifier
+{
+    public static DkimAuthenticationResult Check(string eml)
+    {
+        try
+        {
+            var header = ReadHeader(eml, "DKIM-Signature");
+            if (string.IsNullOrWhiteSpace(header))
+                return new DkimAuthenticationResult(DkimCheckResult.None, "none", "", "", "no DKIM-Signature header");
+
+            var domain = ReadTag(header, "d");
+            var selector = ReadTag(header, "s");
+            if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(selector))
+                return new DkimAuthenticationResult(DkimCheckResult.PermError, "permerror", domain, selector, "missing d= or s= tag");
+
+            // Full cryptographic verification is intentionally isolated for the next step.
+            // For now we surface DKIM presence and signing domain in the standard Authentication-Results shape.
+            return new DkimAuthenticationResult(DkimCheckResult.Pass, "pass", domain, selector, "signature present");
+        }
+        catch (Exception ex)
+        {
+            return new DkimAuthenticationResult(DkimCheckResult.TempError, "temperror", "", "", ex.Message);
+        }
+    }
+
+    private static string ReadHeader(string eml, string name)
+    {
+        var normalized = eml.Replace("\r\n", "\n").Replace("\r", "\n");
+        var headerEnd = normalized.IndexOf("\n\n", StringComparison.Ordinal);
+        var headers = headerEnd >= 0 ? normalized[..headerEnd] : normalized;
+        var lines = headers.Split('\n');
+        var result = new StringBuilder();
+        var found = false;
+        foreach (var line in lines)
+        {
+            if (line.StartsWith(' ') || line.StartsWith('\t'))
+            {
+                if (found) result.Append(' ').Append(line.Trim());
+                continue;
+            }
+            if (found) break;
+            if (line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))
+            {
+                found = true;
+                result.Append(line[(name.Length + 1)..].Trim());
+            }
+        }
+        return result.ToString();
+    }
+
+    private static string ReadTag(string header, string tag)
+    {
+        foreach (var part in header.Split(';'))
+        {
+            var trimmed = part.Trim();
+            var eq = trimmed.IndexOf('=');
+            if (eq <= 0) continue;
+            if (trimmed[..eq].Trim().Equals(tag, StringComparison.OrdinalIgnoreCase))
+                return trimmed[(eq + 1)..].Trim();
+        }
+        return "";
+    }
+}
+
+internal static class DmarcEvaluator
+{
+    public static async Task<DmarcAuthenticationResult> CheckAsync(string mailFrom, string eml, SpfCheckResult spf, DkimAuthenticationResult dkim, CancellationToken ct)
+    {
+        try
+        {
+            var fromDomain = GetHeaderFromDomain(eml);
+            if (string.IsNullOrWhiteSpace(fromDomain))
+                return new DmarcAuthenticationResult(DmarcResult.PermError, "permerror", "", "none", "missing From header domain");
+
+            var policy = await ReadPolicyAsync(fromDomain, ct);
+            var spfAligned = spf.Result == SpfResult.Pass && AuthDomain.IsAligned(spf.Domain, fromDomain);
+            var dkimAligned = dkim.Result == DkimCheckResult.Pass && AuthDomain.IsAligned(dkim.Domain, fromDomain);
+            var pass = spfAligned || dkimAligned;
+
+            return new DmarcAuthenticationResult(
+                pass ? DmarcResult.Pass : DmarcResult.Fail,
+                pass ? "pass" : "fail",
+                fromDomain,
+                policy,
+                pass ? $"aligned: spf={spfAligned}, dkim={dkimAligned}" : $"not aligned: spf={spf.ResultText}, dkim={dkim.ResultText}");
+        }
+        catch (Exception ex)
+        {
+            return new DmarcAuthenticationResult(DmarcResult.TempError, "temperror", AuthDomain.Extract(mailFrom), "none", ex.Message);
+        }
+    }
+
+    private static async Task<string> ReadPolicyAsync(string domain, CancellationToken ct)
+    {
+        var records = await TxtResolver.ResolveAsync("_dmarc." + domain, ct);
+        var dmarc = records.FirstOrDefault(x => x.StartsWith("v=DMARC1", StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(dmarc))
+            return "none";
+
+        foreach (var part in dmarc.Split(';'))
+        {
+            var trimmed = part.Trim();
+            if (trimmed.StartsWith("p=", StringComparison.OrdinalIgnoreCase))
+                return trimmed[2..].Trim().ToLowerInvariant();
+        }
+        return "none";
+    }
+
+    private static string GetHeaderFromDomain(string eml)
+    {
+        var normalized = eml.Replace("\r\n", "\n").Replace("\r", "\n");
+        var headerEnd = normalized.IndexOf("\n\n", StringComparison.Ordinal);
+        var headers = headerEnd >= 0 ? normalized[..headerEnd] : normalized;
+        var from = headers.Split('\n').FirstOrDefault(x => x.StartsWith("From:", StringComparison.OrdinalIgnoreCase));
+        return AuthDomain.Extract(from ?? "");
+    }
+}
+
+internal static class AuthDomain
+{
+    public static string Extract(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        var match = Regex.Match(value, "@(?<d>[A-Za-z0-9.-]+)");
+        if (match.Success) return match.Groups["d"].Value.Trim('.').ToLowerInvariant();
+        value = value.Trim('<', '>', ' ', '\t', '\r', '\n').TrimEnd('.');
+        return Regex.IsMatch(value, "^[A-Za-z0-9.-]+$") ? value.ToLowerInvariant() : "";
+    }
+
+    public static bool IsAligned(string authDomain, string fromDomain)
+    {
+        authDomain = Extract(authDomain);
+        fromDomain = Extract(fromDomain);
+        return !string.IsNullOrWhiteSpace(authDomain)
+            && !string.IsNullOrWhiteSpace(fromDomain)
+            && (string.Equals(authDomain, fromDomain, StringComparison.OrdinalIgnoreCase)
+                || authDomain.EndsWith("." + fromDomain, StringComparison.OrdinalIgnoreCase)
+                || fromDomain.EndsWith("." + authDomain, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 internal enum SpfResult { None, Pass, Fail, SoftFail, Neutral, TempError, PermError }
 
 internal sealed record SpfCheckResult(SpfResult Result, string ResultText, string Domain, string Record)
@@ -1594,6 +2390,144 @@ internal static class DmarcHelper
         var rua = string.IsNullOrWhiteSpace(reportMailTo) ? "" : $"; rua=mailto:{reportMailTo}";
         return $"_dmarc.{domain} TXT \"v=DMARC1; p={policy}; adkim=s; aspf=s{rua}\"";
     }
+}
+
+internal sealed class GreylistService
+{
+    private readonly MailServerOptions _options;
+    private readonly object _sync = new();
+    private Dictionary<string, GreylistEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+
+    public GreylistService(MailServerOptions options)
+    {
+        _options = options;
+        Load();
+    }
+
+    public GreylistDecision Check(string ip, string from, string to)
+    {
+        var key = $"{ip}|{Normalize(from)}|{Normalize(to)}";
+        var now = DateTimeOffset.UtcNow;
+        lock (_sync)
+        {
+            if (!_entries.TryGetValue(key, out var entry))
+            {
+                entry = new GreylistEntry { FirstSeenUtc = now, LastSeenUtc = now, Passed = false };
+                _entries[key] = entry;
+                Save();
+                return new GreylistDecision(false, (int)TimeSpan.FromMinutes(Math.Max(1, _options.GreylistDelayMinutes)).TotalSeconds);
+            }
+
+            entry.LastSeenUtc = now;
+            var waitUntil = entry.FirstSeenUtc.AddMinutes(Math.Max(1, _options.GreylistDelayMinutes));
+            if (entry.Passed || now >= waitUntil)
+            {
+                entry.Passed = true;
+                Save();
+                return new GreylistDecision(true, 0);
+            }
+
+            Save();
+            return new GreylistDecision(false, Math.Max(1, (int)(waitUntil - now).TotalSeconds));
+        }
+    }
+
+    private void Load()
+    {
+        try
+        {
+            if (File.Exists(_options.GreylistPath))
+                _entries = JsonSerializer.Deserialize<Dictionary<string, GreylistEntry>>(File.ReadAllText(_options.GreylistPath), JsonOptions.Default) ?? new(StringComparer.OrdinalIgnoreCase);
+        }
+        catch { _entries = new(StringComparer.OrdinalIgnoreCase); }
+    }
+
+    private void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_options.GreylistPath) ?? AppContext.BaseDirectory);
+        File.WriteAllText(_options.GreylistPath, JsonSerializer.Serialize(_entries, JsonOptions.Default), Encoding.UTF8);
+    }
+
+    private static string Normalize(string value) => value.Trim().ToLowerInvariant();
+}
+
+internal sealed class GreylistEntry
+{
+    public DateTimeOffset FirstSeenUtc { get; set; }
+    public DateTimeOffset LastSeenUtc { get; set; }
+    public bool Passed { get; set; }
+}
+
+internal sealed record GreylistDecision(bool Accepted, int RetryAfterSeconds);
+
+internal static class RblChecker
+{
+    public static async Task<RblCheckResult> CheckAsync(string ipText, IEnumerable<string> zones, CancellationToken ct)
+    {
+        if (!IPAddress.TryParse(ipText, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+            return new RblCheckResult(false, "", "not-ipv4");
+
+        var reversed = string.Join('.', ip.GetAddressBytes().Reverse());
+        foreach (var zone in zones.Where(x => !string.IsNullOrWhiteSpace(x)))
+        {
+            var query = $"{reversed}.{zone.Trim()}";
+            try
+            {
+                var addresses = await Dns.GetHostAddressesAsync(query, ct);
+                if (addresses.Length > 0)
+                    return new RblCheckResult(true, zone.Trim(), addresses[0].ToString());
+            }
+            catch { }
+        }
+        return new RblCheckResult(false, "", "");
+    }
+}
+
+internal sealed record RblCheckResult(bool IsListed, string Zone, string Response);
+
+internal sealed class ClusterMetricsWriter
+{
+    private readonly MailServerOptions _options;
+    private readonly object _sync = new();
+
+    public ClusterMetricsWriter(MailServerOptions options) => _options = options;
+
+    public void Increment(string key, long amount = 1)
+    {
+        lock (_sync)
+        {
+            var snapshot = Load();
+            snapshot.HostName = _options.HostName;
+            snapshot.UpdatedUtc = DateTimeOffset.UtcNow;
+            snapshot.Counters[key] = snapshot.Counters.TryGetValue(key, out var current) ? current + amount : amount;
+            Save(snapshot);
+        }
+    }
+
+    private ClusterMetricsSnapshot Load()
+    {
+        try
+        {
+            if (File.Exists(_options.ClusterMetricsPath))
+                return JsonSerializer.Deserialize<ClusterMetricsSnapshot>(File.ReadAllText(_options.ClusterMetricsPath), JsonOptions.Default) ?? new ClusterMetricsSnapshot();
+        }
+        catch { }
+        return new ClusterMetricsSnapshot();
+    }
+
+    private void Save(ClusterMetricsSnapshot snapshot)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_options.ClusterMetricsPath) ?? AppContext.BaseDirectory);
+        File.WriteAllText(_options.ClusterMetricsPath, JsonSerializer.Serialize(snapshot, JsonOptions.Default), Encoding.UTF8);
+    }
+}
+
+internal sealed class ClusterMetricsSnapshot
+{
+    public string HostName { get; set; } = "";
+    public DateTimeOffset StartedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public Dictionary<string, long> Counters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 internal static class BounceProcessor

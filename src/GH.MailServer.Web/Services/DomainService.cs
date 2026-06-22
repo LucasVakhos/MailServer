@@ -1,11 +1,13 @@
 using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace GH.MailServer.Web.Services;
 
-public sealed class DomainService(IOptions<WebMailOptions> options)
+public sealed class DomainService(IOptions<WebMailOptions> options, IHostEnvironment host)
 {
     private readonly WebMailOptions _options = options.Value;
+    private readonly string _contentRoot = host.ContentRootPath;
 
     public IReadOnlyList<DomainInfo> ListDomains()
     {
@@ -209,7 +211,7 @@ public sealed class DomainService(IOptions<WebMailOptions> options)
 
     private void ImportLegacyUsers(string defaultDomain)
     {
-        var legacy = Path.GetFullPath(_options.UsersPath);
+        var legacy = ResolvePath(_options.UsersPath);
         if (!File.Exists(legacy)) return;
         try
         {
@@ -306,8 +308,16 @@ public sealed class DomainService(IOptions<WebMailOptions> options)
         if (!File.Exists(settings)) SaveDomainInfo(new DomainInfo { Name = NormalizeDomain(domain), Enabled = true, QuotaMb = 1024 });
     }
 
-    private string GetDomainsRoot() => Path.Combine(Path.GetFullPath(_options.StorePath), "domains");
+    private string GetDomainsRoot() => Path.Combine(ResolvePath(_options.StorePath), "domains");
     private string GetDomainPath(string domain) => Path.Combine(GetDomainsRoot(), SafeName(NormalizeDomain(domain)));
+
+    private string ResolvePath(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return _contentRoot;
+        return Path.IsPathRooted(value)
+            ? Path.GetFullPath(value)
+            : Path.GetFullPath(value, _contentRoot);
+    }
 
     private static string NormalizeDomain(string domain) => (domain ?? "").Trim().Trim('@').ToLowerInvariant();
     private static string NormalizeLogin(string login) => (login ?? "").Trim().Split('@')[0].ToLowerInvariant();

@@ -24,4 +24,5 @@ public sealed class WebMailOptions
     public bool ClusterEnabled { get; set; } = false;
     public string NodeName { get; set; } = "node-1";
     public int QueueShardCount { get; set; } = 1;
+    public string ClusterMetricsPath { get; set; } = "../GH.MailServer.Smtp/cluster-metrics.json";
 }

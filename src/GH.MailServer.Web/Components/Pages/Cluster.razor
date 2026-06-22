@@ -1,5 +1,6 @@
 @page "/cluster"
 @inject ClusterNodeService ClusterStore
+@inject GH.MailServer.Web.Services.Cluster.ClusterMetricsService MetricsSvc
 
 <h1>Distributed Cluster</h1>
 
@@ -8,6 +9,7 @@
 @{
     var plan = ClusterStore.GetPlan();
     var nodes = ClusterStore.ListNodes();
+    var metrics = MetricsSvc.GetSnapshot();
 }
 
 <div class="card">
@@ -16,6 +18,27 @@
     <b>Active nodes:</b> @plan.ActiveNodes<br />
     <b>Queue shards:</b> @plan.QueueShards<br />
     <span class="muted">@plan.Notes</span>
+</div>
+
+<div class="card toolbar">
+    <span class="pill">SMTP connections: @metrics.Connections</span>
+    <span class="pill ok">Accepted: @metrics.Accepted</span>
+    <span class="pill warn">Greylist: @metrics.GreylistDeferrals</span>
+    <span class="pill danger">RBL rejects: @metrics.RblRejects</span>
+    <span class="pill danger">SPF rejects: @metrics.SpfRejects</span>
+    <span class="pill danger">DMARC rejects: @metrics.DmarcRejects</span>
+</div>
+
+<div class="card toolbar">
+    <span class="pill">Pending: @metrics.Pending</span>
+    <span class="pill">Processing: @metrics.Processing</span>
+    <span class="pill ok">Sent: @metrics.Sent</span>
+    <span class="pill warn">Failed: @metrics.Failed</span>
+    <span class="pill danger">Bounced: @metrics.Bounced</span>
+</div>
+
+<div class="card muted">
+    Metrics node: @metrics.NodeName / @metrics.HostName / updated: @(metrics.UpdatedUtc == DateTimeOffset.MinValue ? "not yet" : metrics.UpdatedUtc.ToString("u"))
 </div>
 
 <table class="table">

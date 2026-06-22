@@ -1,39 +1,36 @@
-# GH.MailServer Web MVP
+# GH.MailServer
 
-Добавлен проект `GH.MailServer.Web` — первый Blazor Web UI поверх текущего файлового MailStore/Queue.
+SMTP/IMAP mail server prototype in C#/.NET.
 
-## Запуск SMTP/IMAP
+## Run
 
 ```powershell
 dotnet run --project .\src\GH.MailServer.Smtp\GH.MailServer.Smtp.csproj -- 2525
 ```
 
-## Запуск WebMail
+SMTP: `2525`  
+IMAP: `1143`
 
-```powershell
-dotnet run --project .\src\GH.MailServer.Web\GH.MailServer.Web.csproj
-```
-
-По умолчанию вход:
+## Console commands
 
 ```text
-admin / 123456
+users
+campaign sample
+campaign send sample
+queue
+dkim init local.test
+dkim dns local.test
+spf check 1.2.3.4 sender@example.com mail.example.com
+dmarc dns local.test
+bounce scan
+quit
 ```
 
-или любой пользователь из `users.json`.
+## Added in this build
 
-## Что есть
+- SPF TXT resolver and SPF check command.
+- Incoming SPF check for unauthenticated external senders.
+- DMARC DNS TXT record generator.
+- Bounce report generator for failed queue items.
+- DKIM signing remains enabled when a private key exists.
 
-- Login / Logout
-- Inbox
-- чтение письма
-- Sent
-- Trash
-- Compose MVP
-- Queue dashboard
-- Campaign dashboard
-- Settings
-
-## Важно
-
-Это первый Web MVP без внешних NuGet-пакетов, чтобы проект собирался сразу. Следующий шаг — подключить DevExpress Blazor и заменить таблицы/формы на `DxGrid`, `DxFormLayout`, `DxTreeView`, `DxPopup`.

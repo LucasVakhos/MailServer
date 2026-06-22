@@ -1,0 +1,78 @@
+@page "/sieve"
+@using GH.MailServer.Web.Services.Sieve
+@inject SessionStore Session
+@inject SieveRuleService SieveRules
+
+<h1>Sieve rules</h1>
+
+@if (!Session.IsLoggedIn)
+{
+    <p>Please log in first.</p>
+}
+else
+{
+    <p class="muted">Rules are stored per mailbox and applied during local SMTP delivery.</p>
+    <p><b>File:</b> @_path</p>
+
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <div class="notice">@_message</div>
+    }
+
+    <label><input type="checkbox" @bind="_doc.Enabled" /> Enable Sieve filtering</label>
+
+    <h3>Vacation auto responder</h3>
+    <label><input type="checkbox" @bind="_doc.Vacation.Enabled" /> Enabled</label>
+    <div class="formgrid">
+        <label>Subject <input @bind="_doc.Vacation.Subject" /></label>
+        <label>Interval days <input type="number" @bind="_doc.Vacation.IntervalDays" /></label>
+        <label class="wide">Body <textarea rows="5" @bind="_doc.Vacation.Body"></textarea></label>
+    </div>
+
+    <h3>Rules</h3>
+    <table class="grid">
+        <thead>
+            <tr><th>On</th><th>Name</th><th>Field</th><th>Contains</th><th>Spam ≥</th><th>Mailbox</th><th>Seen</th><th>Stop</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var rule in _doc.Rules)
+            {
+                <tr>
+                    <td><input type="checkbox" @bind="rule.Enabled" /></td>
+                    <td><input @bind="rule.Name" /></td>
+                    <td><input @bind="rule.Field" /></td>
+                    <td><input @bind="rule.Contains" /></td>
+                    <td><input type="number" step="0.1" @bind="rule.SpamScoreMin" /></td>
+                    <td><input @bind="rule.Mailbox" /></td>
+                    <td><input type="checkbox" @bind="rule.MarkSeen" /></td>
+                    <td><input type="checkbox" @bind="rule.Stop" /></td>
+                    <td><button @onclick="() => Remove(rule)">Delete</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button @onclick="Add">Add rule</button>
+    <button @onclick="Save">Save</button>
+}
+
+@code {
+    private SieveRuleDocument _doc = SieveRuleDocument.Default();
+    private string _path = "";
+    private string _message = "";
+
+    protected override void OnInitialized()
+    {
+        if (!Session.IsLoggedIn) return;
+        _doc = SieveRules.Get(Session.CurrentEmail);
+        _path = SieveRules.GetPath(Session.CurrentEmail);
+    }
+
+    private void Add() => _doc.Rules.Add(new SieveRuleItem { Name = "New rule", Field = "subject", Mailbox = "Inbox" });
+    private void Remove(SieveRuleItem rule) => _doc.Rules.Remove(rule);
+    private void Save()
+    {
+        SieveRules.Save(Session.CurrentEmail, _doc);
+        _message = "Saved.";
+    }
+}

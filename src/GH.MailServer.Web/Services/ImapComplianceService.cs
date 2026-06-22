@@ -1,6 +1,6 @@
 namespace GH.MailServer.Web.Services;
 
-public sealed class ImapComplianceService
+public partial class ImapComplianceService
 {
     private static readonly ImapCapabilityRow[] Capabilities =
     [

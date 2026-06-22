@@ -1,0 +1,138 @@
+@using GH.MailServer.Web.Services.Cluster
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+@inject ClusterMetricsService Metrics
+@inject NavigationManager Nav
+
+<header class="mail-header">
+    <div class="mail-header__left mail-header__left_wide">
+        <a class="mail-header-logo" href="/">
+            <span class="mail-header-logo__mark">GH</span>
+            <span class="mail-header-logo__text">Mail</span>
+        </a>
+
+        <div class="mail-search-box">
+            <span class="mail-search-box__icon">🔎</span>
+            <input class="mail-search-box__input" placeholder="Поиск писем, отправителей, тем..." />
+        </div>
+    </div>
+
+    <div class="mail-header__right">
+        <select class="domain-selector" title="Домен">
+            <option>@HostName</option>
+            <option>@NodeName</option>
+        </select>
+
+        <div class="cluster-badges" title="Live cluster metrics">
+            <span class="cluster-badge @(SmtpOnline ? "cluster-badge_ok" : "cluster-badge_bad")">
+                @(SmtpOnline ? "🟢" : "🔴") SMTP @Connections
+            </span>
+            <span class="cluster-badge cluster-badge_warn">🟡 Queue @Queue</span>
+            <span class="cluster-badge cluster-badge_bad">🔴 Rejects @Rejects</span>
+            <span class="cluster-badge cluster-badge_info">🔵 Nodes @Nodes</span>
+        </div>
+
+        @if (Session.IsLoggedIn)
+        {
+            <a class="account-chip" href="/settings" title="@Session.CurrentEmail">
+                <span class="account-chip__avatar">@GetAvatar(Session.CurrentEmail)</span>
+                <span class="account-chip__email">@Session.CurrentEmail</span>
+            </a>
+            <button class="header-link-button" @onclick="Logout">Logout</button>
+        }
+        else
+        {
+            <a class="header-login-button" href="/login">Login</a>
+        }
+    </div>
+</header>
+
+@code {
+    private HubConnection? _hub;
+
+    private string NodeName = "local";
+    private string HostName = "mail.local";
+    private int Queue;
+    private long Rejects;
+    private long Connections;
+    private int Nodes = 1;
+    private bool SmtpOnline;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ApplySnapshot(Metrics.GetSnapshot());
+
+        _hub = new HubConnectionBuilder()
+            .WithUrl(Nav.ToAbsoluteUri("/clusterHub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hub.On<ClusterMetricsView>("metrics", snapshot =>
+        {
+            ApplySnapshot(snapshot);
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<int>("QueueUpdated", value =>
+        {
+            Queue = value;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<long>("RejectsUpdated", value =>
+        {
+            Rejects = value;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<int>("NodeUpdated", value =>
+        {
+            Nodes = Math.Max(1, value);
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<bool>("SmtpStatus", value =>
+        {
+            SmtpOnline = value;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            await _hub.StartAsync();
+            await _hub.SendAsync("Subscribe");
+        }
+        catch
+        {
+            // Header keeps the initial snapshot if SignalR is temporarily unavailable.
+        }
+    }
+
+    private void ApplySnapshot(ClusterMetricsView snapshot)
+    {
+        NodeName = snapshot.NodeName;
+        HostName = snapshot.HostName;
+        Queue = snapshot.Pending;
+        Connections = snapshot.Connections;
+        Rejects = snapshot.RblRejects + snapshot.SpfRejects + snapshot.DmarcRejects;
+        SmtpOnline = snapshot.UpdatedUtc > DateTimeOffset.UtcNow.AddMinutes(-5) || snapshot.Connections > 0;
+    }
+
+    private void Logout()
+    {
+        Session.Logout();
+        Nav.NavigateTo("/login");
+    }
+
+    private static string GetAvatar(string email)
+    {
+        var ch = string.IsNullOrWhiteSpace(email) ? "?" : email.Trim()[0].ToString().ToUpperInvariant();
+        return ch;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hub is not null)
+            await _hub.DisposeAsync();
+    }
+}

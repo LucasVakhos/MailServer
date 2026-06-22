@@ -1,0 +1,26 @@
+
+@page "/mail/view"
+
+@inject GH.MailServer.Web.Services.Rendering.HtmlMailRenderer Renderer
+@inject GH.MailServer.Web.Services.Labels.LabelService Labels
+
+<h3>Mail Viewer</h3>
+
+<div>
+    <b>Labels:</b>
+    @foreach(var l in labels)
+    {
+        <span style="margin-right:5px;padding:2px 6px;background:#e0e0e0">@l</span>
+    }
+</div>
+
+<div style="border:1px solid #ccc;padding:10px;margin-top:10px">
+    @((MarkupString)RenderedHtml)
+</div>
+
+@code {
+    string html = "<b>Hello Mail</b><script>alert(1)</script>";
+    string RenderedHtml => Renderer.Render(html);
+
+    List<string> labels = new() { "Inbox", "Important" };
+}
