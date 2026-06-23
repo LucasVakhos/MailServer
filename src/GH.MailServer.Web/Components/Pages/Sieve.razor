@@ -30,27 +30,64 @@ else
     </div>
 
     <h3>Rules</h3>
-    <table class="grid">
-        <thead>
-            <tr><th>On</th><th>Name</th><th>Field</th><th>Contains</th><th>Spam ≥</th><th>Mailbox</th><th>Seen</th><th>Stop</th><th></th></tr>
-        </thead>
-        <tbody>
-            @foreach (var rule in _doc.Rules)
-            {
-                <tr>
-                    <td><input type="checkbox" @bind="rule.Enabled" /></td>
-                    <td><input @bind="rule.Name" /></td>
-                    <td><input @bind="rule.Field" /></td>
-                    <td><input @bind="rule.Contains" /></td>
-                    <td><input type="number" step="0.1" @bind="rule.SpamScoreMin" /></td>
-                    <td><input @bind="rule.Mailbox" /></td>
-                    <td><input type="checkbox" @bind="rule.MarkSeen" /></td>
-                    <td><input type="checkbox" @bind="rule.Stop" /></td>
-                    <td><button @onclick="() => Remove(rule)">Delete</button></td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <DxGrid Data="@(_doc.Rules)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="On">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input type="checkbox" @bind="row.Enabled" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input @bind="row.Name" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Field">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input @bind="row.Field" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Contains">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input @bind="row.Contains" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Spam ≥">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input type="number" step="0.1" @bind="row.SpamScoreMin" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Mailbox">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input @bind="row.Mailbox" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Seen">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input type="checkbox" @bind="row.MarkSeen" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Stop">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <input type="checkbox" @bind="row.Stop" />
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<SieveRuleItem>(cellContext.DataItem); }
+                <button @onclick="@(() => Remove(row))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
 
     <button @onclick="Add">Add rule</button>
     <button @onclick="Save">Save</button>

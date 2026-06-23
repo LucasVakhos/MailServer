@@ -1,0 +1,28 @@
+services:
+  gh-mail-web:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.web
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - gh-mail-data:/app/data
+
+  gh-mail-smtp:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.smtp
+    ports:
+      - "2525:2525"
+    volumes:
+      - gh-mail-data:/app/data
+
+  gh-mail-observability:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+
+volumes:
+  gh-mail-data:

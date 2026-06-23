@@ -34,20 +34,24 @@ else
         <InputFile OnChange="OnFilesSelected" multiple />
         @if (attachments.Count > 0)
         {
-            <table class="grid small-grid">
-                <thead><tr><th>Файл</th><th>Тип</th><th>Размер</th><th></th></tr></thead>
-                <tbody>
-                @foreach (var item in attachments)
-                {
-                    <tr>
-                        <td>@item.FileName</td>
-                        <td>@item.ContentType</td>
-                        <td>@FormatSize(item.Size)</td>
-                        <td><button class="btn danger" @onclick="() => RemoveAttachment(item)">Убрать</button></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
+            <DxGrid Data="@(attachments)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="FileName" Caption="Файл" />
+        <DxGridDataColumn FieldName="ContentType" Caption="Тип" />
+        <DxGridDataColumn Caption="Размер">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @FormatSize(GridDisplay.Get<long>(row, "Size"))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<ComposeAttachment>(cellContext.DataItem); }
+                <button class="btn danger" @onclick="@(() => RemoveAttachment(row))">Убрать</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
         }
 
         <br /><br />

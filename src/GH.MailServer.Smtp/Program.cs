@@ -801,7 +801,7 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
                 if (upper.StartsWith("EHLO "))
                 {
                     await writer.WriteLineAsync($"250-{_options.HostName} Hello {session.Helo}");
-                    await writer.WriteLineAsync("250-AUTH LOGIN PLAIN");
+                    await writer.WriteLineAsync("250-AUTH LOGIN PLAIN XOAUTH2 APIKEY");
                     await writer.WriteLineAsync($"250-SIZE {_options.MaxMessageSizeBytes}");
                     await writer.WriteLineAsync("250-8BITMIME");
                     await writer.WriteLineAsync("250 HELP");
@@ -815,6 +815,14 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
             else if (upper.StartsWith("AUTH PLAIN"))
             {
                 await AuthPlainAsync(writer, session, line);
+            }
+            else if (upper.StartsWith("AUTH XOAUTH2"))
+            {
+                await AuthXOAuth2Async(writer, session, line);
+            }
+            else if (upper.StartsWith("AUTH APIKEY"))
+            {
+                await AuthApiKeyAsync(reader, writer, session, line, cancellationToken);
             }
             else if (upper.StartsWith("MAIL FROM:"))
             {
@@ -942,6 +950,44 @@ internal sealed class SmtpServer(IPAddress address, AppConfig config, UserStore 
         else { session.AuthenticatedUser = user; await ReplyAsync(writer, 235, "Authentication successful"); }
     }
 
+    private async Task AuthXOAuth2Async(StreamWriter writer, SmtpSession session, string command)
+    {
+        var token64 = command.Length > "AUTH XOAUTH2".Length ? command["AUTH XOAUTH2".Length..].Trim() : string.Empty;
+        var decoded = DecodeBase64(token64);
+        var token = ExtractBearerToken(decoded);
+        await CompleteApiKeyAuthAsync(writer, session, token);
+    }
+
+    private async Task AuthApiKeyAsync(StreamReader reader, StreamWriter writer, SmtpSession session, string command, CancellationToken ct)
+    {
+        var value = command.Length > "AUTH APIKEY".Length ? command["AUTH APIKEY".Length..].Trim() : string.Empty;
+        if (string.IsNullOrWhiteSpace(value)) { await writer.WriteLineAsync("334 QVBJIEtleTo="); value = await reader.ReadLineAsync(ct) ?? string.Empty; }
+        var token = value.StartsWith("gh", StringComparison.OrdinalIgnoreCase) ? value : DecodeBase64(value);
+        await CompleteApiKeyAuthAsync(writer, session, token.Trim());
+    }
+
+    private async Task CompleteApiKeyAuthAsync(StreamWriter writer, SmtpSession session, string token)
+    {
+        var principal = ApiKeyAuthenticator.Validate(_options, token);
+        if (principal is null) await ReplyAsync(writer, 535, "Authentication failed");
+        else
+        {
+            session.AuthenticatedUser = new LocalUser { Login = principal.Login, Domain = _options.AllowedDomains.FirstOrDefault() ?? "local.test", Role = "admin", Enabled = true };
+            session.AuthenticatedApiKey = principal;
+            await ReplyAsync(writer, 235, "Authentication successful");
+        }
+    }
+
+    private static string ExtractBearerToken(string xoauth2)
+    {
+        foreach (var part in xoauth2.Split('\u0001', StringSplitOptions.RemoveEmptyEntries))
+        {
+            const string prefix = "auth=Bearer ";
+            if (part.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return part[prefix.Length..].Trim();
+        }
+        return xoauth2.Trim();
+    }
+
     private bool CanUseSender(SmtpSession session, string sender)
     {
         if (!IsLocalDomain(sender)) return session.AuthenticatedUser is not null;
@@ -969,6 +1015,7 @@ internal sealed class SmtpSession
     public string? Helo { get; set; }
     public string? From { get; set; }
     public LocalUser? AuthenticatedUser { get; set; }
+    public ApiKeyPrincipal? AuthenticatedApiKey { get; set; }
     public List<string> To { get; } = [];
     public List<string> Data { get; } = [];
     public void ResetEnvelope() { From = null; To.Clear(); Data.Clear(); }
@@ -1045,6 +1092,81 @@ internal sealed class ReceivedMessage
     }
 }
 
+
+
+internal sealed record ApiKeyPrincipal(string Login, string KeyId, string TenantId, string Scopes);
+
+internal static class ApiKeyAuthenticator
+{
+    public static ApiKeyPrincipal? Validate(MailServerOptions options, string token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        return ValidateSystemKeys(options, token) ?? ValidateTenantKeys(options, token);
+    }
+
+    private static ApiKeyPrincipal? ValidateSystemKeys(MailServerOptions options, string token)
+    {
+        var path = Path.Combine(Path.GetFullPath(options.StorePath), "api-keys.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            foreach (var row in doc.RootElement.EnumerateArray())
+            {
+                var isEnabled = row.TryGetProperty("enabled", out var enabled) ? enabled.GetBoolean() : row.TryGetProperty("Enabled", out var enabled2) ? enabled2.GetBoolean() : true;
+                if (!isEnabled) continue;
+                var key = row.TryGetProperty("key", out var keyEl) ? keyEl.GetString() : row.TryGetProperty("Key", out var keyEl2) ? keyEl2.GetString() : null;
+                if (!FixedEquals(key, token)) continue;
+                var id = row.TryGetProperty("id", out var idEl) ? idEl.GetString() : row.TryGetProperty("Id", out var idEl2) ? idEl2.GetString() : "system";
+                var scopes = row.TryGetProperty("scopes", out var scEl) ? scEl.GetString() : row.TryGetProperty("Scopes", out var scEl2) ? scEl2.GetString() : "admin";
+                return new ApiKeyPrincipal("apikey", id ?? "system", "system", scopes ?? "admin");
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static ApiKeyPrincipal? ValidateTenantKeys(MailServerOptions options, string token)
+    {
+        var path = Path.Combine(Path.GetFullPath(options.StorePath), "tenants.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            foreach (var tenant in doc.RootElement.EnumerateArray())
+            {
+                var tenantId = GetString(tenant, "id", "Id") ?? "tenant";
+                var tenantEnabled = tenant.TryGetProperty("enabled", out var tenEnabled) ? tenEnabled.GetBoolean() : tenant.TryGetProperty("Enabled", out var tenEnabled2) ? tenEnabled2.GetBoolean() : true;
+                if (!tenantEnabled) continue;
+                var keys = tenant.TryGetProperty("apiKeys", out var camel) ? camel : tenant.TryGetProperty("ApiKeys", out var pascal) ? pascal : default;
+                if (keys.ValueKind != JsonValueKind.Array) continue;
+                foreach (var row in keys.EnumerateArray())
+                {
+                    var isEnabled = row.TryGetProperty("enabled", out var enabled) ? enabled.GetBoolean() : row.TryGetProperty("Enabled", out var enabled2) ? enabled2.GetBoolean() : true;
+                    if (!isEnabled) continue;
+                    var key = GetString(row, "key", "Key");
+                    if (!FixedEquals(key, token)) continue;
+                    var id = GetString(row, "id", "Id") ?? "tenant-key";
+                    var scopes = GetString(row, "scopes", "Scopes") ?? "mail.send";
+                    return new ApiKeyPrincipal("apikey", id, tenantId, scopes);
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static string? GetString(JsonElement element, string camel, string pascal)
+        => element.TryGetProperty(camel, out var a) ? a.GetString() : element.TryGetProperty(pascal, out var b) ? b.GetString() : null;
+
+    private static bool FixedEquals(string? a, string b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        var aa = Encoding.UTF8.GetBytes(a);
+        var bb = Encoding.UTF8.GetBytes(b);
+        return aa.Length == bb.Length && CryptographicOperations.FixedTimeEquals(aa, bb);
+    }
+}
 
 internal sealed class LocalUser
 {

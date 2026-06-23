@@ -41,21 +41,25 @@
     Metrics node: @metrics.NodeName / @metrics.HostName / updated: @(metrics.UpdatedUtc == DateTimeOffset.MinValue ? "not yet" : metrics.UpdatedUtc.ToString("u"))
 </div>
 
-<table class="table">
-    <thead><tr><th>Node</th><th>Machine</th><th>Roles</th><th>Last seen UTC</th><th>Status</th></tr></thead>
-    <tbody>
-    @foreach (var node in nodes)
-    {
-        <tr>
-            <td>@node.NodeName</td>
-            <td>@node.Machine</td>
-            <td>@node.Roles</td>
-            <td>@node.LastSeenUtc.ToString("u")</td>
-            <td>@(node.IsActive ? "active" : "offline")</td>
-        </tr>
-    }
-    </tbody>
-</table>
+<DxGrid Data="@(nodes)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="NodeName" Caption="Node" />
+        <DxGridDataColumn FieldName="Machine" Caption="Machine" />
+        <DxGridDataColumn FieldName="Roles" Caption="Roles" />
+        <DxGridDataColumn Caption="Last seen UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "LastSeenUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Status">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "IsActive") ? "active" : "offline")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
 
 @code {
     private void Beat() => ClusterStore.Heartbeat();

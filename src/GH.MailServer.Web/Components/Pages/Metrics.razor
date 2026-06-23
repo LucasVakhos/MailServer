@@ -1,0 +1,37 @@
+@page "/metrics"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>Metrics</PageTitle>
+
+<h1>📈 Metrics</h1>
+<p class="muted">p50/p95/p99, queue lag, throughput, retry rate, bounce rate and webhook latency.</p>
+
+<section class="panel">
+    <DxGrid Data="@(TelemetrySvc.GetMetrics().Take(120))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Time">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "TimestampUtc", "HH:mm:ss")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Value">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Value", "0.###")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Unit" Caption="Unit" />
+        <DxGridDataColumn FieldName="Pipeline" Caption="Pipeline" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="NodeId" Caption="Node" />
+    </Columns>
+</DxGrid>
+</section>

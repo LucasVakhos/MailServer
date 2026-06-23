@@ -6,12 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>GH.MailServer.Web</AssemblyName>
     <RootNamespace>GH.MailServer.Web</RootNamespace>
-  <Version>1.0.2.3523</Version><AssemblyVersion>1.0.2.3523</AssemblyVersion><FileVersion>1.0.2.3523</FileVersion><InformationalVersion>1.0.2.3523</InformationalVersion></PropertyGroup>
+  <Version>1.0.2.3592</Version><AssemblyVersion>1.0.2.3592</AssemblyVersion><FileVersion>1.0.2.3592</FileVersion><InformationalVersion>1.0.2.3592</InformationalVersion></PropertyGroup>
   <ItemGroup>
     <None Include="..\GH.MailServer.Smtp\appsettings.json" Link="appsettings.smtp.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.11" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.7.3" />
+    <PackageReference Include="DevExpress.Blazor" Version="25.2.7" />
   </ItemGroup>
 </Project>

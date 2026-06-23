@@ -1,0 +1,85 @@
+@page "/security-center"
+@inject SecurityCenterService SecurityCenterSvc
+@inject DlpEngineService Dlp
+@inject ArchiveVaultService Archive
+@inject ComplianceLayerService Compliance
+@inject AbusePreventionService Abuse
+
+<h1>Security Center</h1>
+<p class="muted">Phase 17: Threat intelligence, DLP alerts, abuse heuristics, phishing checks and vault integrity.</p>
+
+<div class="metric-grid">
+    <div class="card"><b>Threat score</b><br />@dashboard.ThreatScore / 100</div>
+    <div class="card"><b>Security events</b><br />@dashboard.Events.Count</div>
+    <div class="card"><b>DLP findings</b><br />@dashboard.DlpFindings.Count</div>
+    <div class="card"><b>Vault chain</b><br />@(dashboard.Vault.ChainValid ? "valid" : "broken")</div>
+</div>
+
+<div class="form two-col">
+    <div><label>Tenant</label><input @bind="tenant" /></div>
+    <div><label>IP</label><input @bind="ip" /></div>
+    <div><label>Domain</label><input @bind="domain" /></div>
+    <div><label>Messages / minute</label><input type="number" @bind="messages" /></div>
+    <div><label>Unique recipients</label><input type="number" @bind="recipients" /></div>
+    <div><label>Failures</label><input type="number" @bind="failures" /></div>
+    <div class="actions full"><button @onclick="AnalyzeAbuse">Analyze abuse pattern</button><button @onclick="RecordDemoThreat">Demo threat</button></div>
+</div>
+
+<div class="card">
+    <h2>Recent security events</h2>
+    @if (dashboard.Events.Count == 0)
+    {
+        <p class="muted">Пока нет событий безопасности.</p>
+    }
+    else
+    {
+        <DxGrid Data="@(dashboard.Events)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Time">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Local(row, "Utc")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Severity" Caption="Severity" />
+        <DxGridDataColumn FieldName="Type" Caption="Type" />
+        <DxGridDataColumn FieldName="Actor" Caption="Actor" />
+        <DxGridDataColumn FieldName="Details" Caption="Details" />
+    </Columns>
+</DxGrid>
+    }
+</div>
+
+@if (lastSignal is not null)
+{
+    <div class="card"><h2>Abuse signal</h2><p><b>@lastSignal.Kind</b>: @lastSignal.Score / 100, @lastSignal.MessagesLastMinute msg/min, failures @lastSignal.Failures</p></div>
+}
+
+@code {
+    private SecurityDashboard dashboard = new(DateTimeOffset.UtcNow, 0, [], [], new(DateTimeOffset.UtcNow, 0, true, "GENESIS"), []);
+    private AbuseSignal? lastSignal;
+    private string tenant = "default";
+    private string ip = "127.0.0.1";
+    private string domain = "example.com";
+    private int messages = 120;
+    private int recipients = 600;
+    private int failures = 4;
+
+    protected override void OnInitialized() => Refresh();
+
+    private void Refresh() => dashboard = SecurityCenterSvc.Dashboard(Dlp, Archive, Compliance);
+
+    private void AnalyzeAbuse()
+    {
+        lastSignal = Abuse.AnalyzeSendingPattern(tenant, ip, domain, messages, recipients, failures);
+        if (lastSignal.Score >= 50)
+            SecurityCenterSvc.Record("abuse.detected", lastSignal.Score >= 75 ? "high" : "medium", tenant, $"{lastSignal.Kind}: score {lastSignal.Score}.", tenant);
+        Refresh();
+    }
+
+    private void RecordDemoThreat()
+    {
+        SecurityCenterSvc.Record("credential.abuse", "medium", "demo", "Suspicious API-key use from unusual IP.");
+        Refresh();
+    }
+}

@@ -6,7 +6,7 @@ namespace GH.MailServer.Web.Services;
 public sealed class QueueDashboardService(IOptions<WebMailOptions> options)
 {
     private readonly WebMailOptions _options = options.Value;
-    public QueueCounters Counters() => new(Count("pending"), Count("processing"), Count("sent"), Count("failed"), Count("bounced"));
+    public QueueCounters Counters() => new(Count("pending"), Count("processing"), Count("retrying"), Count("sent"), Count("failed"), Count("bounced"), Count("deadletter"));
     public IReadOnlyList<QueueRow> List(string folder = "pending")
     {
         var dir = Path.Combine(Path.GetFullPath(_options.QueuePath), folder);
@@ -27,7 +27,7 @@ public sealed class QueueDashboardService(IOptions<WebMailOptions> options)
         return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*.json").Count() : 0;
     }
 }
-public sealed record QueueCounters(int Pending, int Processing, int Sent, int Failed, int Bounced);
+public sealed record QueueCounters(int Pending, int Processing, int Retrying, int Sent, int Failed, int Bounced, int DeadLetter);
 public sealed record QueueRow(string File, string Folder, string From, string Recipient, int Attempts, DateTimeOffset NextAttemptUtc, string LastError);
 public sealed class QueueItem
 {

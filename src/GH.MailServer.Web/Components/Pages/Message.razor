@@ -39,20 +39,24 @@ else
     {
         <div class="card">
             <h3>Вложения</h3>
-            <table class="grid small-grid">
-                <thead><tr><th>Файл</th><th>Тип</th><th>Размер</th><th></th></tr></thead>
-                <tbody>
-                @foreach (var file in message.Attachments)
-                {
-                    <tr>
-                        <td>@file.FileName</td>
-                        <td>@file.ContentType</td>
-                        <td>@FormatSize(file.Size)</td>
-                        <td><a class="btn" href="@AttachmentUrl(file.StoredName)" target="_blank">Скачать</a></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
+            <DxGrid Data="@(message.Attachments)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="FileName" Caption="Файл" />
+        <DxGridDataColumn FieldName="ContentType" Caption="Тип" />
+        <DxGridDataColumn Caption="Размер">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @FormatSize(GridDisplay.Get<long>(row, "Size"))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <a class="btn" href='@(AttachmentUrl(GridDisplay.Get<string>(row, "StoredName") ?? string.Empty))' target="_blank">Скачать</a>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
         </div>
     }
 

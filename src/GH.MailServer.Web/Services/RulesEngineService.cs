@@ -151,3 +151,5 @@ public sealed class RuleEditModel
 public enum RuleField { From, To, Subject, Body, Any }
 public enum RuleOperator { Contains, Equals, StartsWith, EndsWith }
 public enum RuleAction { MoveTo, Delete, MarkSpam }
+
+// Extended conditions: SpamScore, SpfFail, DkimFail, DmarcFail, Reputation

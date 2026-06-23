@@ -1,0 +1,34 @@
+@page "/analytics/{MessageId}"
+@inject TrackingService Tracking
+
+<h1>Message Analytics</h1>
+
+@if (string.IsNullOrWhiteSpace(MessageId))
+{
+    <p class="muted">Message id is empty.</p>
+}
+else
+{
+    var stats = Tracking.GetMessage(MessageId);
+    <div class="cards">
+        <div class="card"><div class="muted">Message</div><h2>@stats.MessageId</h2></div>
+        <div class="card"><div class="muted">Opens</div><h2>@stats.TotalOpens</h2></div>
+        <div class="card"><div class="muted">Unique opens</div><h2>@stats.UniqueOpens</h2></div>
+        <div class="card"><div class="muted">Clicks</div><h2>@stats.TotalClicks</h2></div>
+        <div class="card"><div class="muted">Unique clicks</div><h2>@stats.UniqueClicks</h2></div>
+    </div>
+
+    <h2>Links</h2>
+    <DxGrid Data="@(stats.Links)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="TrackingId" Caption="Tracking id" />
+        <DxGridDataColumn FieldName="OriginalUrl" Caption="URL" />
+        <DxGridDataColumn FieldName="ClickCount" Caption="Clicks" />
+        <DxGridDataColumn FieldName="LastClickUtc" Caption="Last click" />
+    </Columns>
+</DxGrid>
+}
+
+@code {
+    [Parameter] public string? MessageId { get; set; }
+}

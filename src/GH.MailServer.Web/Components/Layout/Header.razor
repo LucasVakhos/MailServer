@@ -1,3 +1,4 @@
+@using Microsoft.JSInterop
 @using GH.MailServer.Web.Services.Cluster
 @using Microsoft.AspNetCore.SignalR.Client
 @implements IAsyncDisposable
@@ -5,16 +6,19 @@
 @inject NavigationManager Nav
 
 <header class="mail-header">
-    <div class="mail-header__left mail-header__left_wide">
-        <a class="mail-header-logo" href="/">
-            <span class="mail-header-logo__mark">GH</span>
-            <span class="mail-header-logo__text">Mail</span>
-        </a>
+        <div class="mail-header__gmail-left">
 
-        <div class="mail-search-box">
-            <span class="mail-search-box__icon">🔎</span>
-            <input class="mail-search-box__input" placeholder="Поиск писем, отправителей, тем..." />
+        <div class="gmail-toolbar-left">
+            <button type="button" class="gmail-icon-btn" title="Обновить">⟳</button>
+            <button type="button" class="gmail-icon-btn" title="Написать">✉</button>
+            <h1>Входящие</h1>
         </div>
+
+        <div class="gmail-search gmail-search_header">
+            <span>🔎</span>
+            <input placeholder="Поиск в почте" />
+        </div>
+
     </div>
 
     <div class="mail-header__right">
@@ -23,13 +27,13 @@
             <option>@NodeName</option>
         </select>
 
-        <div class="cluster-badges" title="Live cluster metrics">
+        <div class="cluster-badges" title="Живые метрики кластера">
             <span class="cluster-badge @(SmtpOnline ? "cluster-badge_ok" : "cluster-badge_bad")">
                 @(SmtpOnline ? "🟢" : "🔴") SMTP @Connections
             </span>
-            <span class="cluster-badge cluster-badge_warn">🟡 Queue @Queue</span>
-            <span class="cluster-badge cluster-badge_bad">🔴 Rejects @Rejects</span>
-            <span class="cluster-badge cluster-badge_info">🔵 Nodes @Nodes</span>
+            <span class="cluster-badge cluster-badge_warn">🟡 Очередь @Queue</span>
+            <span class="cluster-badge cluster-badge_bad">🔴 Отказы @Rejects</span>
+            <span class="cluster-badge cluster-badge_info">🔵 Ноды @Nodes</span>
         </div>
 
         @if (Session.IsLoggedIn)
@@ -38,11 +42,11 @@
                 <span class="account-chip__avatar">@GetAvatar(Session.CurrentEmail)</span>
                 <span class="account-chip__email">@Session.CurrentEmail</span>
             </a>
-            <button class="header-link-button" @onclick="Logout">Logout</button>
+            <button class="header-link-button" @onclick="Logout">Выйти</button>
         }
         else
         {
-            <a class="header-login-button" href="/login">Login</a>
+            <a class="header-login-button" href="/login">Войти</a>
         }
     </div>
 </header>

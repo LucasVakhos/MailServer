@@ -1,0 +1,116 @@
+@page "/storage-vault"
+@inject ObjectStorageService StorageSvc
+
+<h1>Object Storage Vault</h1>
+
+@{
+    var stats = StorageSvc.GetStats();
+    var providers = StorageSvc.Providers();
+    var objects = StorageSvc.ListObjects();
+}
+
+<div class="card toolbar">
+    <span class="pill ok">Provider: @stats.Provider</span>
+    <span class="pill">Objects: @stats.Objects</span>
+    <span class="pill">Logical: @FormatBytes(stats.LogicalBytes)</span>
+    <span class="pill">Stored: @FormatBytes(stats.StoredBytes)</span>
+    <span class="pill">Dedup ratio: @stats.DedupRatio</span>
+</div>
+
+<div class="card toolbar">
+    <button @onclick="SeedObject">Put demo object</button>
+    <button @onclick="RunLifecycle">Run lifecycle</button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message))
+{
+    <div class="card muted">@_message</div>
+}
+
+<h2>Providers</h2>
+<DxGrid Data="@(providers)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Name" />
+        <DxGridDataColumn FieldName="Kind" Caption="Kind" />
+        <DxGridDataColumn Caption="Enabled">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Endpoint" Caption="Endpoint" />
+        <DxGridDataColumn FieldName="Bucket" Caption="Bucket" />
+        <DxGridDataColumn Caption="S3-compatible">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "S3Compatible") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+<h2>Objects</h2>
+<DxGrid Data="@(objects)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Id" Caption="ID" />
+        <DxGridDataColumn FieldName="Tenant" Caption="Tenant" />
+        <DxGridDataColumn FieldName="FileName" Caption="Name" />
+        <DxGridDataColumn FieldName="ContentType" Caption="Type" />
+        <DxGridDataColumn FieldName="Tier" Caption="Tier" />
+        <DxGridDataColumn Caption="Size">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @FormatBytes(GridDisplay.Get<long>(row, "SizeBytes"))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Stored">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @FormatBytes(GridDisplay.Get<long>(row, "StoredBytes"))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Compression" Caption="Compression" />
+        <DxGridDataColumn Caption="Encrypted">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Encrypted") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Updated UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "UpdatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+@code {
+    private string? _message;
+
+    private async Task SeedObject()
+    {
+        var payload = System.Text.Encoding.UTF8.GetBytes($"GH.MailServer storage object {DateTimeOffset.UtcNow:u}");
+        var item = await StorageSvc.PutObjectAsync("default", "demo-message.eml", "message/rfc822", payload, StorageTier.Hot, CompressionModeKind.GZip, true);
+        _message = $"Stored {item.Id} into {item.Tier} tier.";
+    }
+
+    private void RunLifecycle()
+    {
+        var changed = StorageSvc.RunLifecycle();
+        _message = $"Lifecycle changed {changed.Count} object(s).";
+    }
+
+    private static string FormatBytes(long value)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        var size = (double)value;
+        var unit = 0;
+        while (size >= 1024 && unit < units.Length - 1)
+        {
+            size /= 1024;
+            unit++;
+        }
+        return $"{size:0.##} {units[unit]}";
+    }
+}

@@ -1,0 +1,13 @@
+
+.gmail-page{display:flex;flex-direction:column;gap:16px;padding:18px}
+.gmail-toolbar,.gmail-content{background:#fff;border:1px solid #e5e7eb;border-radius:18px}
+.gmail-toolbar{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;gap:16px}
+.gmail-content{display:grid;grid-template-columns:420px 1fr;min-height:calc(100vh - 220px);overflow:hidden}
+.gmail-list{border-right:1px solid #e5e7eb;overflow:auto}
+.gmail-row{display:grid;grid-template-columns:32px 180px 1fr 90px;gap:12px;padding:14px 16px;cursor:pointer;border-bottom:1px solid #f1f5f9}
+.gmail-row:hover{background:#f8fafc}
+.gmail-row_unread{font-weight:700;background:#eef4ff}
+.gmail-row_active{background:#e8f0ff}
+.gmail-preview{padding:22px;overflow:auto}
+.gmail-search{flex:1;display:flex;align-items:center;background:#f3f4f6;border-radius:999px;padding:0 14px;height:46px}
+.gmail-search input{flex:1;border:none;background:transparent;outline:none}

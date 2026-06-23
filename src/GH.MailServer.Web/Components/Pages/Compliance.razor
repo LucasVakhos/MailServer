@@ -1,0 +1,65 @@
+@page "/compliance"
+@inject ComplianceLayerService ComplianceLayer
+
+<h1>Compliance Layer</h1>
+<p class="muted">Retention policies, legal hold, audit trail, journaling, eDiscovery and GDPR actions.</p>
+
+<div class="metric-grid">
+    <div class="card"><b>Policies</b><br />@policies.Count</div>
+    <div class="card"><b>Legal holds</b><br />@holds.Count</div>
+    <div class="card"><b>Audit records</b><br />@audit.Count</div>
+    <div class="card"><b>Journal records</b><br />@journal.Count</div>
+</div>
+
+<div class="form two-col">
+    <div><label>Policy name</label><input @bind="policyName" /></div>
+    <div><label>Retention days</label><input type="number" @bind="retentionDays" /></div>
+    <div class="full"><label>Description</label><input @bind="policyDescription" /></div>
+    <div><label>Legal hold mailbox</label><input @bind="holdMailbox" /></div>
+    <div><label>Reason</label><input @bind="holdReason" /></div>
+    <div><label>GDPR subject</label><input @bind="gdprEmail" /></div>
+    <div class="actions full"><button @onclick="AddPolicy">Save policy</button><button @onclick="CreateHold">Create hold</button><button @onclick="ExportGdpr">GDPR export</button><button @onclick="DeleteDryRun">Delete dry-run</button></div>
+</div>
+
+@if (gdprResult is not null)
+{
+    <div class="card"><h2>GDPR result</h2><pre>@gdprResult</pre></div>
+}
+
+<div class="card">
+    <h2>Retention policies</h2>
+    <DxGrid Data="@(policies)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Name" />
+        <DxGridDataColumn FieldName="RetentionDays" Caption="Days" />
+        <DxGridDataColumn FieldName="RetentionLockEnabled" Caption="Lock" />
+        <DxGridDataColumn FieldName="Description" Caption="Description" />
+    </Columns>
+</DxGrid>
+</div>
+
+<div class="card">
+    <h2>Audit trail</h2>
+    <ul>@foreach (var a in audit.Take(20)) { <li>@a.Utc.ToLocalTime(): <b>@a.Action</b> — @a.Details</li> }</ul>
+</div>
+
+@code {
+    private IReadOnlyList<RetentionPolicy> policies = [];
+    private IReadOnlyList<LegalHold> holds = [];
+    private IReadOnlyList<AuditLogEntry> audit = [];
+    private IReadOnlyList<JournalRecord> journal = [];
+    private string policyName = "Transactional mail";
+    private int retentionDays = 365;
+    private string policyDescription = "Default locked retention policy.";
+    private string holdMailbox = "user@example.com";
+    private string holdReason = "Investigation";
+    private string gdprEmail = "user@example.com";
+    private string? gdprResult;
+
+    protected override void OnInitialized() => Refresh();
+    private void Refresh() { policies = ComplianceLayer.Policies(); holds = ComplianceLayer.Holds(); audit = ComplianceLayer.AuditLog(); journal = ComplianceLayer.SearchJournal(); }
+    private void AddPolicy() { ComplianceLayer.UpsertPolicy("", policyName, retentionDays, true, policyDescription); Refresh(); }
+    private void CreateHold() { ComplianceLayer.CreateHold(holdMailbox, holdReason, "admin"); Refresh(); }
+    private void ExportGdpr() { var export = ComplianceLayer.ExportSubject(gdprEmail); gdprResult = $"Exported {export.Subject}: audit={export.Audit.Count}, journal={export.Journal.Count}"; Refresh(); }
+    private void DeleteDryRun() { var result = ComplianceLayer.DeleteSubject(gdprEmail, true); gdprResult = $"DryRun={result.DryRun}; protected={result.ProtectedByLegalHold}; matches={result.MatchingRecords}; {result.Status}"; Refresh(); }
+}

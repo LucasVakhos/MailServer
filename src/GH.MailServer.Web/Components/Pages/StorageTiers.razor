@@ -1,0 +1,54 @@
+@page "/storage-tiers"
+@inject ObjectStorageService StorageSvc
+
+<h1>Storage Tiers</h1>
+
+@{
+    var stats = StorageSvc.GetStats();
+    var policies = StorageSvc.Policies();
+    var objects = StorageSvc.ListObjects();
+}
+
+<div class="card toolbar">
+    <span class="pill ok">Hot: @stats.Hot</span>
+    <span class="pill">Warm: @stats.Warm</span>
+    <span class="pill warn">Cold: @stats.Cold</span>
+    <span class="pill danger">Frozen: @stats.Frozen</span>
+</div>
+
+<h2>Lifecycle policies</h2>
+<DxGrid Data="@(policies)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Name" />
+        <DxGridDataColumn FieldName="Tier" Caption="Target tier" />
+        <DxGridDataColumn FieldName="AfterDays" Caption="After days" />
+        <DxGridDataColumn Caption="Enabled">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Description" Caption="Description" />
+    </Columns>
+</DxGrid>
+
+<h2>Tier actions</h2>
+<DxGrid Data="@(objects)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Id" Caption="Object" />
+        <DxGridDataColumn FieldName="FileName" Caption="Name" />
+        <DxGridDataColumn FieldName="Tier" Caption="Current tier" />
+        <DxGridDataColumn Caption="Action">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<StorageObjectInfo>(cellContext.DataItem); }
+                <button @onclick="@(() => Move(row.Id, StorageTier.Warm))">Warm</button>
+                <button @onclick="@(() => Move(row.Id, StorageTier.Cold))">Cold</button>
+                <button @onclick="@(() => Move(row.Id, StorageTier.Frozen))">Frozen</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+@code {
+    private void Move(string id, StorageTier tier) => StorageSvc.MoveToTier(id, tier);
+}

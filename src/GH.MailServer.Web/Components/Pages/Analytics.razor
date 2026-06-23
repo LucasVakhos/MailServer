@@ -1,5 +1,6 @@
 @page "/analytics"
 @inject MailAnalyticsService AnalyticsStore
+@inject TrackingService Tracking
 
 <h1>Analytics Dashboard</h1>
 
@@ -13,4 +14,17 @@
 }
 </div>
 
-<p class="muted">Realtime dashboard base: queue health, spam training counters and cluster mode.</p>
+<h2>Tracking</h2>
+@{
+    var t = Tracking.Dashboard();
+}
+<div class="cards">
+    <div class="card"><div class="muted">Tracked messages</div><h2>@t.TrackedMessages</h2></div>
+    <div class="card"><div class="muted">Open rate</div><h2>@t.OpenRate%</h2></div>
+    <div class="card"><div class="muted">Click rate</div><h2>@t.ClickRate%</h2></div>
+    <div class="card"><div class="muted">CTOR</div><h2>@t.ClickToOpenRate%</h2></div>
+    <div class="card"><div class="muted">Total opens</div><h2>@t.TotalOpens</h2></div>
+    <div class="card"><div class="muted">Total clicks</div><h2>@t.TotalClicks</h2></div>
+</div>
+
+<p class="muted">Tracking endpoints: <code>/track/open/{messageId}.png</code>, <code>/track/click/{trackingId}</code>.</p>

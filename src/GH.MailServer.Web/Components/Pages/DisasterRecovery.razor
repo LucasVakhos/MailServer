@@ -1,0 +1,24 @@
+@page "/dr"
+@inject CloudControlPlaneService CloudControl
+
+<PageTitle>Disaster Recovery</PageTitle>
+<h1>🧯 Disaster Recovery</h1>
+<p class="muted">Cross-region restore, automatic failover and backup promotion.</p>
+
+@{ var dr = CloudControl.Snapshot().DisasterRecovery; }
+<div class="panel">
+    <h2>@dr.Id</h2>
+    <p><b>Status:</b> @dr.Status</p>
+    <p><b>Primary:</b> @dr.PrimaryRegion · <b>Standby:</b> @dr.StandbyRegion</p>
+    <p><b>RPO:</b> @dr.RpoSeconds sec · <b>RTO:</b> @dr.RtoSeconds sec</p>
+    <p>@dr.NextAction</p>
+    <button class="btn-primary" @onclick="Promote">Promote standby</button>
+</div>
+
+@code {
+    private void Promote()
+    {
+        var current = CloudControl.Snapshot().DisasterRecovery;
+        CloudControl.Failover(current.StandbyRegion);
+    }
+}

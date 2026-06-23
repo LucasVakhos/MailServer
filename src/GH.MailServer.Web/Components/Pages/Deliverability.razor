@@ -1,0 +1,176 @@
+@page "/deliverability"
+@inject DeliverabilityService DeliverabilitySvc
+@inject DeliverabilityEngineService Engine
+
+<h1>Deliverability Engine</h1>
+<p class="muted">Phase 16: SPF / DKIM / DMARC / Bounce intelligence / Warm-up / Suppression / FBL / Smart retry.</p>
+
+<div class="metric-grid">
+    <div class="card"><b>Warm-up domains</b><br />@dashboard.Warmups.Count</div>
+    <div class="card"><b>Suppression reasons</b><br />@dashboard.SuppressionByReason.Count</div>
+    <div class="card"><b>FBL providers</b><br />@dashboard.ComplaintsByProvider.Count</div>
+    <div class="card"><b>Audit events</b><br />@dashboard.Audit.Count</div>
+</div>
+
+<div class="form two-col">
+    <div>
+        <label>From</label>
+        <input @bind="from" />
+    </div>
+    <div>
+        <label>Remote IP</label>
+        <input @bind="remoteIp" />
+    </div>
+    <div>
+        <label>Subject</label>
+        <input @bind="subject" />
+    </div>
+    <div>
+        <label>SMTP bounce code</label>
+        <input @bind="bounceCode" />
+    </div>
+    <div class="full">
+        <label>Body</label>
+        <textarea rows="5" @bind="body"></textarea>
+    </div>
+    <div class="full">
+        <label>Raw headers / Authentication-Results</label>
+        <textarea rows="6" @bind="headers"></textarea>
+    </div>
+    <div class="actions full">
+        <button @onclick="Inspect">Проверить письмо</button>
+        <button @onclick="AuthCheck">Auth Engine</button>
+        <button @onclick="ClassifyBounce">Bounce classify</button>
+        <button @onclick="StartWarmup">Warm-up</button>
+        <button @onclick="BuildHints">DNS подсказки</button>
+    </div>
+</div>
+
+@if (report is not null)
+{
+    <div class="card">
+        <h2>@report.Score / 100 — @report.Status</h2>
+        <div class="metric-grid">
+            <div><b>SPF</b><br />@Format(report.Spf)</div>
+            <div><b>DKIM</b><br />@Format(report.Dkim)</div>
+            <div><b>DMARC</b><br />@Format(report.Dmarc)</div>
+            <div><b>Spam</b><br />@report.SpamScore%</div>
+            <div><b>Reputation</b><br />@report.ReputationScore</div>
+        </div>
+        <h3>Рекомендации</h3>
+        <ul>@foreach (var item in report.Recommendations) { <li>@item</li> }</ul>
+    </div>
+}
+
+@if (authReport is not null)
+{
+    <div class="card">
+        <h2>Authentication report</h2>
+        <div class="metric-grid">
+            <div><b>SPF</b><br />@authReport.Spf.Result</div>
+            <div><b>DKIM</b><br />@authReport.Dkim.Result</div>
+            <div><b>DMARC</b><br />@authReport.Dmarc.PolicyResult (@authReport.Dmarc.Policy)</div>
+            <div><b>Reputation</b><br />@authReport.Reputation.Score</div>
+        </div>
+    </div>
+}
+
+@if (bounce is not null)
+{
+    <div class="card">
+        <h2>Bounce intelligence</h2>
+        <p><b>@bounce.Kind</b> | Retry: @bounce.Retry | Suppress: @bounce.Suppress | Retry after: @bounce.RetryAfter</p>
+    </div>
+}
+
+@if (warmup.Count > 0)
+{
+    <div class="card">
+        <h2>Warm-up schedule</h2>
+        <DxGrid Data="@(warmup)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Date" Caption="Day" />
+        <DxGridDataColumn FieldName="Limit" Caption="Limit" />
+        <DxGridDataColumn FieldName="Active" Caption="Active" />
+    </Columns>
+</DxGrid>
+    </div>
+}
+
+@if (dnsHints is not null)
+{
+    <div class="card">
+        <h2>DNS для @dnsHints.Domain</h2>
+        <label>SPF TXT</label><code>@dnsHints.SpfTxt</code>
+        <label>DKIM host</label><code>@dnsHints.DkimHost</code>
+        <label>DKIM TXT</label><code>@dnsHints.DkimTxt</code>
+        <label>DMARC host</label><code>@dnsHints.DmarcHost</code>
+        <label>DMARC TXT</label><code>@dnsHints.DmarcTxt</code>
+    </div>
+}
+
+<div class="card">
+    <h2>Audit</h2>
+    @if (dashboard.Audit.Count == 0)
+    {
+        <p class="muted">Пока нет событий.</p>
+    }
+    else
+    {
+        <ul>@foreach (var item in dashboard.Audit.Take(12)) { <li>@item.Utc.ToLocalTime(): <b>@item.Type</b> @item.Domain — @item.Details</li> }</ul>
+    }
+</div>
+
+@code {
+    private string from = "sender@example.com";
+    private string remoteIp = "127.0.0.1";
+    private string subject = "Hello";
+    private string body = "Test message";
+    private string bounceCode = "450";
+    private string headers = "Authentication-Results: mx.local; spf=pass smtp.mailfrom=example.com; dkim=pass header.d=example.com; dmarc=pass header.from=example.com";
+    private DeliverabilityReport? report;
+    private AuthenticationReport? authReport;
+    private BounceClassification? bounce;
+    private DomainDnsHints? dnsHints;
+    private IReadOnlyList<WarmupDay> warmup = [];
+    private DeliverabilityDashboard dashboard = new(DateTimeOffset.UtcNow, [], new Dictionary<string, int>(), new Dictionary<string, int>(), []);
+
+    protected override void OnInitialized() => RefreshDashboard();
+
+    private void Inspect()
+    {
+        report = DeliverabilitySvc.Inspect(from, subject, body, headers);
+        dnsHints = null;
+        RefreshDashboard();
+    }
+
+    private async Task AuthCheck()
+    {
+        var domain = ExtractDomain();
+        authReport = await Engine.AuthenticateAsync(from, domain, remoteIp, headers, body);
+        RefreshDashboard();
+    }
+
+    private void ClassifyBounce()
+    {
+        bounce = Engine.ClassifyBounce(bounceCode, "", "Mailbox unavailable / greylisted / policy block");
+        RefreshDashboard();
+    }
+
+    private void StartWarmup()
+    {
+        var domain = ExtractDomain();
+        Engine.StartWarmup(domain);
+        warmup = Engine.GetWarmupSchedule(domain);
+        RefreshDashboard();
+    }
+
+    private void BuildHints()
+    {
+        dnsHints = DeliverabilitySvc.BuildDnsHints(ExtractDomain());
+    }
+
+    private void RefreshDashboard() => dashboard = Engine.Dashboard();
+    private string ExtractDomain() => from.Contains('@') ? from.Split('@').Last() : from;
+    private static string Format(AuthCheckResult check) => $"{check.Status} ({check.RawValue})";
+}

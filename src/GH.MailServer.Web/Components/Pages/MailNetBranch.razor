@@ -1,0 +1,59 @@
+@page "/mailnet-branch"
+@inject GH.MailServer.Web.Services.MailNet.MailNetBranchService MailNet
+
+<PageTitle>MailNet Branch</PageTitle>
+
+<h1>🌍 MailNet Branch</h1>
+<p class="muted">GHMP transport layer: signed packets, trust graph routing and encrypted relay mesh.</p>
+
+@{ var snap = MailNet.Snapshot(); }
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Average trust</div><div class="stat-card__value">@snap.AverageTrust.ToString("0.000")</div></div>
+    <div class="stat-card"><div class="stat-card__label">Nodes</div><div class="stat-card__value">@snap.Nodes.Count</div></div>
+    <div class="stat-card"><div class="stat-card__label">Verbs</div><div class="stat-card__value">@snap.Verbs.Count</div></div>
+</div>
+
+<section class="panel">
+    <h2>GHMP nodes</h2>
+    <DxGrid Data="@(snap.Nodes)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Node">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Id")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="TrustTier" Caption="Tier" />
+        <DxGridDataColumn Caption="Trust">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "TrustScore", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Latency">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "LatencyMs") ms
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="CryptoMode" Caption="Crypto" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>Protocol verbs</h2>
+    <DxGrid Data="@(snap.Verbs)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Verb">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Meaning" Caption="Meaning" />
+    </Columns>
+</DxGrid>
+</section>

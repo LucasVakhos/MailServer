@@ -1,0 +1,47 @@
+@page "/agent-branch"
+@inject GH.MailServer.Web.Services.Agents.AgentBranchService Agents
+
+<PageTitle>Agent Branch</PageTitle>
+
+<h1>🧠 Agent Branch</h1>
+<p class="muted">Autonomous mail agents with policy-bound actions and audit trails.</p>
+
+@{ var snap = Agents.Snapshot(); }
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Average autonomy</div><div class="stat-card__value">@snap.AverageAutonomyPercent.ToString("0.0")%</div></div>
+    <div class="stat-card"><div class="stat-card__label">Agents</div><div class="stat-card__value">@snap.Agents.Count</div></div>
+</div>
+
+<section class="panel">
+    <h2>Agents</h2>
+    <DxGrid Data="@(snap.Agents)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Domain" Caption="Domain" />
+        <DxGridDataColumn FieldName="Mission" Caption="Mission" />
+        <DxGridDataColumn Caption="Autonomy">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "AutonomyPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Mode" Caption="Mode" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>Safety rules</h2>
+    <ul>
+        @foreach (var rule in snap.SafetyRules)
+        {
+            <li>@rule</li>
+        }
+    </ul>
+</section>

@@ -32,24 +32,31 @@ else
 
     <div class="card">
         <h3>Домены</h3>
-        <table class="table">
-            <thead><tr><th>Domain</th><th>Enabled</th><th>Catch-all</th><th>Quota</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var domain in domains)
-                {
-                    <tr>
-                        <td>@domain.Name</td>
-                        <td>@(domain.Enabled ? "yes" : "no")</td>
-                        <td>@domain.CatchAll</td>
-                        <td>@domain.QuotaMb Mb</td>
-                        <td>
-                            <button class="btn secondary" @onclick="() => Edit(domain)">Edit</button>
-                            <button class="btn danger" @onclick="() => Delete(domain.Name)">Delete</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <DxGrid Data="@(domains)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Domain" />
+        <DxGridDataColumn Caption="Enabled">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="CatchAll" Caption="Catch-all" />
+        <DxGridDataColumn Caption="Quota">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "QuotaMb") Mb
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<DomainInfo>(cellContext.DataItem); }
+                <button class="btn secondary" @onclick="@(() => Edit(row))">Edit</button>
+                <button class="btn danger" @onclick="@(() => Delete(row.Name))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 }
 

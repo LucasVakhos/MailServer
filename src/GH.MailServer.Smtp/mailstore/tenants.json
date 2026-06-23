@@ -1,0 +1,45 @@
+[
+  {
+    "Id": "default",
+    "Name": "Default Tenant",
+    "Slug": "default",
+    "Enabled": true,
+    "Plan": "development",
+    "Quota": {
+      "MessagesPerMinute": 120,
+      "MessagesPerHour": 5000,
+      "MessagesPerDay": 50000,
+      "StorageMb": 1024
+    },
+    "WebhookSecret": "whsec_dev_local",
+    "Domains": [
+      {
+        "Name": "local.test",
+        "VerificationToken": "gh-domain-verify=dev",
+        "DkimSelector": "gh1",
+        "DkimPublicKey": "v=DKIM1; k=rsa; p=CHANGE_ME",
+        "SpfVerified": false,
+        "DkimVerified": false,
+        "DmarcVerified": false,
+        "MxVerified": false,
+        "CreatedUtc": "2026-06-22T14:25:27.0055745+00:00",
+        "VerifiedUtc": null
+      },
+      {
+        "Name": "localhost",
+        "VerificationToken": "gh-domain-verify=dev",
+        "DkimSelector": "gh1",
+        "DkimPublicKey": "v=DKIM1; k=rsa; p=CHANGE_ME",
+        "SpfVerified": false,
+        "DkimVerified": false,
+        "DmarcVerified": false,
+        "MxVerified": false,
+        "CreatedUtc": "2026-06-22T14:25:27.0056135+00:00",
+        "VerifiedUtc": null
+      }
+    ],
+    "ApiKeys": [],
+    "CreatedUtc": "2026-06-22T14:25:27.0052293+00:00",
+    "UpdatedUtc": "2026-06-22T14:25:27.0052702+00:00"
+  }
+]

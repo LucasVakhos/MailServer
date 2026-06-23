@@ -1,0 +1,62 @@
+@page "/storage-jobs"
+@inject ObjectStorageService StorageSvc
+
+<h1>Storage Restore Jobs</h1>
+
+<div class="card toolbar">
+    <button @onclick="RestoreFirstFrozen">Restore first frozen object</button>
+</div>
+
+@{
+    var jobs = StorageSvc.Jobs();
+    var objects = StorageSvc.ListObjects();
+}
+
+<h2>Restore queue</h2>
+<DxGrid Data="@(jobs)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Id" Caption="Job" />
+        <DxGridDataColumn FieldName="ObjectId" Caption="Object" />
+        <DxGridDataColumn FieldName="FromTier" Caption="From" />
+        <DxGridDataColumn FieldName="TargetTier" Caption="Target" />
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn Caption="Created UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Completed UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Local(row, "CompletedUtc", "u"))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Note" Caption="Note" />
+    </Columns>
+</DxGrid>
+
+<h2>Restorable objects</h2>
+<DxGrid Data="@(objects)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Id" Caption="ID" />
+        <DxGridDataColumn FieldName="FileName" Caption="Name" />
+        <DxGridDataColumn FieldName="Tier" Caption="Tier" />
+        <DxGridDataColumn Caption="Action">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<StorageObjectInfo>(cellContext.DataItem); }
+                <button @onclick="@(() => Restore(row.Id))">Restore hot</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+@code {
+    private void RestoreFirstFrozen()
+    {
+        var item = StorageSvc.ListObjects().FirstOrDefault(x => x.Tier == StorageTier.Frozen) ?? StorageSvc.ListObjects().FirstOrDefault();
+        if (item is not null) StorageSvc.Restore(item.Id, StorageTier.Hot);
+    }
+
+    private void Restore(string id) => StorageSvc.Restore(id, StorageTier.Hot);
+}

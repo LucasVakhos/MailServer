@@ -1,0 +1,43 @@
+@page "/traces"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>Trace Explorer</PageTitle>
+
+<h1>🔎 Trace Explorer</h1>
+<p class="muted">Full mail life-cycle trace: ingress → queue → signing → delivery → feedback → archive.</p>
+
+<section class="panel">
+    <DxGrid Data="@(TelemetrySvc.GetTraces().Take(80))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Trace">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Prefix(row, "TraceId", 10)
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Parent">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Value(row, "ParentId") is null ? "root" : GridDisplay.Prefix(row, "ParentId", 8))
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="MessageId" Caption="Message" />
+        <DxGridDataColumn FieldName="TenantId" Caption="Tenant" />
+        <DxGridDataColumn FieldName="Pipeline" Caption="Pipeline" />
+        <DxGridDataColumn FieldName="NodeId" Caption="Node" />
+        <DxGridDataColumn Caption="Started">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "StartUtc", "HH:mm:ss")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Duration">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "DurationMs", "0") ms
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+</section>

@@ -1,0 +1,70 @@
+@page "/telemetry"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>Telemetry Mesh</PageTitle>
+
+@{ var snap = TelemetrySvc.GetSnapshot(); }
+
+<h1>📡 Observability / Telemetry Mesh</h1>
+<p class="muted">Distributed tracing, live metrics, log stream, SLO and anomaly detection.</p>
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Health</div><div class="stat-card__value">@snap.Health</div></div>
+    <div class="stat-card"><div class="stat-card__label">Spans</div><div class="stat-card__value">@snap.Spans.Count</div></div>
+    <div class="stat-card"><div class="stat-card__label">Metrics</div><div class="stat-card__value">@snap.Metrics.Count</div></div>
+    <div class="stat-card"><div class="stat-card__label">Anomalies</div><div class="stat-card__value">@snap.Anomalies.Count</div></div>
+</div>
+
+<section class="panel">
+    <h2>Live pipeline</h2>
+    <DxGrid Data="@(snap.Spans.Take(12))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Trace">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Prefix(row, "TraceId", 8)
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="MessageId" Caption="Message" />
+        <DxGridDataColumn FieldName="Pipeline" Caption="Pipeline" />
+        <DxGridDataColumn FieldName="Operation" Caption="Operation" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn Caption="Duration">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "DurationMs", "0") ms
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>SLO status</h2>
+    <DxGrid Data="@(snap.Slos)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="SLO">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="MetricName" Caption="Metric" />
+        <DxGridDataColumn Caption="Target">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "Operator") @GridDisplay.Text(row, "Target")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Current">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Current", "0.###")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+    </Columns>
+</DxGrid>
+</section>

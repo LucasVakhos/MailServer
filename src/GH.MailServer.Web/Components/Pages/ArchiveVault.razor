@@ -1,0 +1,64 @@
+@page "/archive-vault"
+@inject ArchiveVaultService Archive
+@inject ComplianceLayerService Compliance
+
+<h1>Archive Vault</h1>
+<p class="muted">Immutable WORM archive with retention lock, SHA-256 content hashes and tamper-evident hash chain.</p>
+
+<div class="metric-grid">
+    <div class="card"><b>Objects</b><br />@integrity.ObjectCount</div>
+    <div class="card"><b>Chain</b><br />@(integrity.ChainValid ? "valid" : "broken")</div>
+    <div class="card"><b>Head hash</b><br /><small>@Short(integrity.HeadHash)</small></div>
+</div>
+
+<div class="form two-col">
+    <div><label>Message ID</label><input @bind="messageId" /></div>
+    <div><label>Mailbox</label><input @bind="mailbox" /></div>
+    <div class="full"><label>Subject</label><input @bind="subject" /></div>
+    <div class="full"><label>Raw content</label><textarea rows="6" @bind="raw"></textarea></div>
+    <div><label>Search</label><input @bind="query" /></div>
+    <div class="actions"><button @onclick="Seal">Seal object</button><button @onclick="Search">Search</button></div>
+</div>
+
+<div class="card">
+    <h2>Vault objects</h2>
+    <DxGrid Data="@(result.Objects)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Time">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Local(row, "SealedUtc")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Mailbox" Caption="Mailbox" />
+        <DxGridDataColumn FieldName="Subject" Caption="Subject" />
+        <DxGridDataColumn Caption="Hash">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <small>@Short(GridDisplay.Get<string>(row, "ContentHash") ?? string.Empty)</small>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Locked until">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Local(row, "RetentionUntilUtc")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+</div>
+
+@code {
+    private VaultIntegrityReport integrity = new(DateTimeOffset.UtcNow, 0, true, "GENESIS");
+    private ArchiveSearchResult result = new(DateTimeOffset.UtcNow, [], true);
+    private string messageId = Guid.NewGuid().ToString("N");
+    private string mailbox = "archive@example.com";
+    private string subject = "Archived message";
+    private string raw = "From: sender@example.com\nTo: archive@example.com\nSubject: Archived message\n\nBody";
+    private string query = "";
+    protected override void OnInitialized() => Refresh();
+    private void Refresh() { integrity = Archive.Integrity(); result = Archive.Search(query); }
+    private void Seal() { var obj = Archive.Seal(messageId, mailbox, subject, raw, 365); Compliance.Audit("ui", "archive.locked", $"Sealed {obj.Id}", messageId: messageId); Refresh(); }
+    private void Search() => Refresh();
+    private static string Short(string value) => value.Length <= 16 ? value : value[..12] + "…" + value[^4..];
+}

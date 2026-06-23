@@ -1,0 +1,31 @@
+@page "/provisioning"
+@inject CloudControlPlaneService CloudControl
+
+<PageTitle>Provisioning</PageTitle>
+<h1>🛠 Provisioning</h1>
+<p class="muted">Tenant, domain, API key, relay, bucket and DKIM selector automation.</p>
+
+<button class="btn-primary" @onclick="CreateDemoTenant">Provision demo tenant</button>
+
+<DxGrid Data="@(CloudControl.Snapshot().Provisioning)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Tenant" Caption="Tenant" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="Plan" Caption="Plan" />
+        <DxGridDataColumn FieldName="State" Caption="State" />
+        <DxGridDataColumn Caption="Progress">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "Percent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="CurrentStep" Caption="Step" />
+    </Columns>
+</DxGrid>
+
+@code {
+    private void CreateDemoTenant()
+    {
+        CloudControl.Provision($"tenant-{DateTimeOffset.UtcNow:HHmmss}", "eu-west", TenantPlanKind.Pro);
+    }
+}

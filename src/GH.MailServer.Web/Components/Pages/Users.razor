@@ -44,24 +44,31 @@ else
 
     <div class="card">
         <h3>Пользователи</h3>
-        <table class="table">
-            <thead><tr><th>Email</th><th>Role</th><th>Enabled</th><th>Quota</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var user in users)
-                {
-                    <tr>
-                        <td>@user.Email</td>
-                        <td>@user.Role</td>
-                        <td>@(user.Enabled ? "yes" : "no")</td>
-                        <td>@user.QuotaMb Mb</td>
-                        <td>
-                            <button class="btn secondary" @onclick="() => Edit(user)">Edit</button>
-                            <button class="btn danger" @onclick="() => Delete(user.Email)">Delete</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <DxGrid Data="@(users)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Email" Caption="Email" />
+        <DxGridDataColumn FieldName="Role" Caption="Role" />
+        <DxGridDataColumn Caption="Enabled">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Quota">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "QuotaMb") Mb
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<LocalUser>(cellContext.DataItem); }
+                <button class="btn secondary" @onclick="@(() => Edit(row))">Edit</button>
+                <button class="btn danger" @onclick="@(() => Delete(row.Email))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 }
 

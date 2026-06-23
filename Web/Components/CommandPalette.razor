@@ -1,0 +1,16 @@
+
+@if (IsOpen)
+{
+    <div class="overlay">
+        <div class="box">
+            <input @bind="Query" @bind:event="oninput" />
+        </div>
+    </div>
+}
+
+@code {
+    bool IsOpen;
+    string Query;
+
+    public void Open() => IsOpen = true;
+}

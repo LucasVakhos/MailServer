@@ -1,5 +1,6 @@
 @page "/contacts"
 @inject ContactBookService ContactSvc
+@inject ContactImportService ImportSvc
 @inject MailStoreWebService Mail
 
 @if (!Session.IsLoggedIn)
@@ -9,33 +10,50 @@
 else
 {
     <h1>Contacts</h1>
+
     <div class="card">
         <div class="toolbar">
             <input class="input" style="max-width:360px" placeholder="Поиск контактов" @bind="search" @bind:event="oninput" />
             <button class="btn" @onclick="Refresh">Обновить</button>
             <button class="btn" @onclick="NewContact">Новый контакт</button>
-            <button class="btn" @onclick="ImportFromInbox">Импорт из писем</button>
+            <button class="btn" @onclick="ImportFromInbox">Импорт из Inbox</button>
+            <button class="btn" @onclick="ImportFromAllMail">Импорт из всей почты</button>
         </div>
 
-        <table class="grid">
-            <thead><tr><th>Имя</th><th>Email</th><th>Группа</th><th>Теги</th><th>Заметки</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var c in contacts)
+        <div class="import-panel">
+            <h3>Импорт контактов</h3>
+            <p class="muted">Поддержка: Google CSV, Outlook CSV, Thunderbird/общий CSV, vCard/vcf, JSON, XML, LDAP/LDIF.</p>
+            <div class="toolbar">
+                <InputFile OnChange="ImportFile" accept=".csv,.txt,.vcf,.vcard,.json,.xml,.ldif,text/csv,text/vcard,application/json,application/xml,text/xml" />
+                <input class="input" style="max-width:220px" placeholder="Группа по умолчанию" @bind="importGroup" />
+            </div>
+            @if (!string.IsNullOrWhiteSpace(importStatus))
             {
-                <tr>
-                    <td>@c.Name</td>
-                    <td><a href="/compose?to=@Uri.EscapeDataString(c.Email)">@c.Email</a></td>
-                    <td>@c.Group</td>
-                    <td>@c.Tags</td>
-                    <td>@c.Notes</td>
-                    <td>
-                        <button class="btn" @onclick="() => Edit(c)">Edit</button>
-                        <button class="btn danger" @onclick="() => Delete(c.Id)">Delete</button>
-                    </td>
-                </tr>
+                <p class="muted">@importStatus</p>
             }
-            </tbody>
-        </table>
+        </div>
+
+        <DxGrid Data="@(contacts)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Имя" />
+        <DxGridDataColumn Caption="Email">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <a href='@($"/compose?to={Uri.EscapeDataString(GridDisplay.Get<string>(row, "Email") ?? string.Empty)}")'>@GridDisplay.Text(row, "Email")</a>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Group" Caption="Группа" />
+        <DxGridDataColumn FieldName="Tags" Caption="Теги" />
+        <DxGridDataColumn FieldName="Notes" Caption="Заметки" />
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<ContactRow>(cellContext.DataItem); }
+                <button class="btn" @onclick="@(() => Edit(row))">Edit</button>
+                <button class="btn danger" @onclick="@(() => Delete(row.Id))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 
     <div class="card">
@@ -59,6 +77,8 @@ else
 @code {
     string search = "";
     string status = "";
+    string importStatus = "";
+    string importGroup = "Imported";
     IReadOnlyList<ContactRow> contacts = [];
     ContactEditModel model = new();
 
@@ -96,8 +116,38 @@ else
 
     void ImportFromInbox()
     {
-        ContactSvc.ImportFromMailRows(Session.CurrentEmail, Mail.List(Session.CurrentEmail, "Inbox"));
-        status = "Контакты импортированы из Inbox";
+        var result = ContactSvc.ImportFromMailRows(Session.CurrentEmail, Mail.List(Session.CurrentEmail, "Inbox"), "Inbox");
+        status = FormatImportResult("Inbox", result);
         Refresh();
+    }
+
+    void ImportFromAllMail()
+    {
+        var rows = Mail.ListFolders(Session.CurrentEmail)
+            .SelectMany(folder => Mail.List(Session.CurrentEmail, folder).Select(row => (folder, row)))
+            .ToList();
+
+        var result = ContactSvc.ImportFromMailRows(Session.CurrentEmail, rows.Select(x => x.row), "всей почты");
+        status = FormatImportResult("всей почты", result);
+        Refresh();
+    }
+
+    static string FormatImportResult(string source, ContactImportResult result) =>
+        $"Импорт из {source}: добавлено {result.Added}, обновлено {result.Updated}, пропущено {result.Skipped}, невалидных {result.Invalid}.";
+
+    async Task ImportFile(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        try
+        {
+            await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            var result = await ImportSvc.ImportAsync(Session.CurrentEmail, file.Name, stream, importGroup);
+            importStatus = $"Импорт: добавлено {result.Added}, обновлено {result.Updated}, пропущено {result.Skipped}, невалидных {result.Invalid}. Всего контактов: {result.Total}.";
+            Refresh();
+        }
+        catch (Exception ex)
+        {
+            importStatus = "Ошибка импорта: " + ex.Message;
+        }
     }
 }

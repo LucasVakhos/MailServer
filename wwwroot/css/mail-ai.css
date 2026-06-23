@@ -1,0 +1,5 @@
+
+.cmd-overlay { position:fixed; inset:0; background:rgba(0,0,0,.4); }
+.cmd-box { width:600px; margin:120px auto; background:#fff; padding:10px; }
+.cmd-item { padding:8px; cursor:pointer; }
+.cmd-item:hover { background:#eee; }

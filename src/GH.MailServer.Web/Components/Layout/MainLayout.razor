@@ -1,57 +1,144 @@
 @inherits LayoutComponentBase
 @inject MailStoreWebService Mail
+@inject NavigationManager Nav
 
-<div class="mail-shell">
-    <aside class="mail-sidebar">
-        <div class="mail-sidebar__top">
-            <a class="mail-brand" href="/">
-                <span class="mail-brand__logo">GH</span>
-                <span class="mail-brand__text">MailServer</span>
-            </a>
-
-            <a class="compose-main-btn" href="/compose">
-                <span class="compose-main-btn__icon">✉</span>
-                <span>Написать</span>
-            </a>
+@if (!Session.IsLoggedIn)
+{
+    <LayoutView Layout="typeof(Layout.AuthLayout)">
+        <div class="auth-card">
+            <h2>Вход</h2>
+            <p class="muted">Сначала войдите в систему. До входа доступна только страница приветствия, вход и регистрация.</p>
+            <a class="btn auth-main-btn" href="/login">Войти</a>
+            <div class="auth-switch">
+                Нет ящика?
+                <a href="/register">Зарегистрироваться</a>
+            </div>
         </div>
+    </LayoutView>
+}
+else
+{
+    <div class="mail-shell">
+        <aside class="mail-sidebar">
+            <div class="mail-sidebar__top">
+                <a class="mail-brand" href="/">
+                    <span class="mail-brand__logo">GH</span>
+                    <span class="mail-brand__text">Почта</span>
+                </a>
 
-        <nav class="mail-nav" aria-label="Почтовая навигация">
-            <div class="mail-nav__section">Почта</div>
-            @NavMail("/mailbox/Inbox", "📥", "Входящие", "Inbox")
-            @NavMail("/mailbox/Sent", "📤", "Отправленные", "Sent")
-            @NavMail("/mailbox/Drafts", "📝", "Черновики", "Drafts")
-            @NavMail("/mailbox/Spam", "🛡", "Спам", "Spam")
-            @NavMail("/mailbox/Trash", "🗑", "Корзина", "Trash")
+                <a class="compose-main-btn" href="/compose">
+                    <span class="compose-main-btn__icon">✉</span>
+                    <span>Написать</span>
+                </a>
+            </div>
 
-            <div class="mail-nav__section">Рабочее</div>
-            @NavItem("/queue", "⏳", "Очередь")
-            @NavItem("/campaigns", "📣", "Кампании")
-            @NavItem("/contacts", "👥", "Контакты")
-            @NavItem("/calendar", "📅", "Календарь")
-            @NavItem("/rules", "⚙", "Правила")
-            @NavItem("/sieve", "🧩", "Sieve")
+            <nav class="mail-nav" aria-label="Почтовая навигация">
+                <div class="mail-nav__section">Почта</div>
+                @NavMail("/mailbox/Inbox", "📥", "Входящие", "Inbox")
+                @NavMail("/mailbox/Sent", "📤", "Отправленные", "Sent")
+                @NavMail("/mailbox/Drafts", "📝", "Черновики", "Drafts")
+                @NavMail("/mailbox/Spam", "🛡", "Спам", "Spam")
+                @NavMail("/mailbox/Trash", "🗑", "Корзина", "Trash")
 
-            <div class="mail-nav__section">Администрирование</div>
-            @NavItem("/domains", "🌐", "Домены")
-            @NavItem("/users", "👤", "Пользователи")
-            @NavItem("/aliases", "🔁", "Алиасы")
-            @NavItem("/analytics", "📊", "Аналитика")
-            @NavItem("/cluster", "🖥", "Кластер")
-            @NavItem("/imap-rfc", "📬", "IMAP RFC")
-            @NavItem("/spam-lab", "🧪", "Spam Lab")
-            @NavItem("/reputation", "⭐", "Репутация")
-            @NavItem("/settings", "🔧", "Настройки")
-        </nav>
-    </aside>
+                <div class="mail-nav__section">Рабочее</div>
+                @NavItem("/compose", "✉", "Написать")
+                @NavItem("/contacts", "👥", "Контакты")
+                @NavItem("/calendar", "📅", "Календарь")
+                @NavItem("/rules", "⚙", "Правила")
+                @NavItem("/sieve", "🧩", "Sieve")
+                @NavItem("/settings", "🔧", "Настройки")
 
-    <section class="mail-workspace">
-        <Header />
+                @if (Session.IsAdmin)
+                {
+                    <div class="mail-nav__section">Администрирование</div>
+                    @NavItem("/queue", "⏳", "Очередь")
+                    @NavItem("/campaigns", "📣", "Кампании")
+                    @NavItem("/domains", "🌐", "Домены")
+                    @NavItem("/users", "👤", "Пользователи")
+                    @NavItem("/aliases", "🔁", "Алиасы")
+                    @NavItem("/analytics", "📊", "Аналитика")
+                    @NavItem("/cluster", "🖥", "Кластер")
+                    @NavItem("/ha-cluster", "🌍", "HA / Geo")
+                    @NavItem("/imap-rfc", "📬", "IMAP RFC")
+                    @NavItem("/spam-lab", "🧪", "Spam Lab")
+                    @NavItem("/reputation", "⭐", "Репутация")
+                    @NavItem("/deliverability", "📨", "Доставляемость")
+                    @NavItem("/webhooks", "🪝", "Webhooks")
+                    @NavItem("/public-api", "🚀", "Public API")
+                    @NavItem("/security", "🔐", "Безопасность")
+                    @NavItem("/security-center", "🛡", "Центр безопасности")
+                    @NavItem("/compliance", "⚖", "Соответствие")
+                    @NavItem("/archive-vault", "🧱", "Архив")
+                    @NavItem("/storage-vault", "📦", "Хранилище")
+                    @NavItem("/storage-tiers", "🧊", "Уровни хранения")
+                    @NavItem("/storage-jobs", "♻", "Задачи хранения")
+                    @NavItem("/cloud", "☁️", "Облако")
+                    @NavItem("/regions", "🌍", "Регионы")
+                    @NavItem("/scaling", "📈", "Масштабирование")
+                    @NavItem("/provisioning", "🛠", "Провижининг")
+                    @NavItem("/billing", "💳", "Биллинг")
+                    @NavItem("/dr", "🧯", "Аварийное восстановление")
+                    @NavItem("/telemetry", "📡", "Телеметрия")
+                    @NavItem("/traces", "🔎", "Трассировки")
+                    @NavItem("/metrics", "📈", "Метрики")
+                    @NavItem("/log-stream", "🧾", "Поток журнала")
+                    @NavItem("/slo", "🎯", "SLO")
+                    @NavItem("/anomalies", "🚨", "Аномалии")
+                    @NavItem("/intelligence", "🧠", "Интеллект")
+                    @NavItem("/beyond-internet", "🌌", "За пределами сети")
+                    @NavItem("/branch-fusion", "☢️", "Branch Fusion")
+                    @NavItem("/creation-branch", "🌱", "Ветка создания")
+                    @NavItem("/earth-deploy", "⚙️", "Земной запуск")
+                    @NavItem("/agent-branch", "🧠", "Ветка агентов")
+                    @NavItem("/mailnet-branch", "🌍", "Ветка MailNet")
+                }
+            </nav>
 
-        <main class="content">@Body</main>
-    </section>
-</div>
+            <footer class="mail-sidebar-footer">
+                <div>© 2026 GH Почта</div>
+                <span>Все права защищены</span>
+            </footer>
+        </aside>
+
+        <section class="mail-workspace">
+            <Header />
+
+            <main class="content">
+                @if (IsAdminAreaPath() && !Session.IsAdmin)
+                {
+                    <div class="card access-denied-card">
+                        <h1>Доступ закрыт</h1>
+                        <p>Эта часть GH Почты доступна только администратору.</p>
+                        <p class="muted">Обычный пользователь может работать с почтой, контактами, календарём, правилами, Sieve и своими настройками.</p>
+                        <a class="btn" href="/mailbox/Inbox">Вернуться в почту</a>
+                    </div>
+                }
+                else
+                {
+                    @Body
+                }
+            </main>
+        </section>
+    </div>
+}
 
 @code {
+    private static readonly string[] AdminPathPrefixes =
+    [
+        "/queue", "/campaigns", "/domains", "/users", "/aliases", "/analytics", "/cluster", "/ha-cluster",
+        "/imap-rfc", "/spam-lab", "/reputation", "/deliverability", "/webhooks", "/public-api", "/security",
+        "/security-center", "/compliance", "/archive-vault", "/storage-vault", "/storage-tiers", "/storage-jobs",
+        "/cloud", "/regions", "/scaling", "/provisioning", "/billing", "/dr", "/telemetry", "/traces",
+        "/metrics", "/log-stream", "/slo", "/anomalies", "/intelligence", "/beyond-internet", "/branch-fusion",
+        "/creation-branch", "/earth-deploy", "/agent-branch", "/mailnet-branch"
+    ];
+
+    private bool IsAdminAreaPath()
+    {
+        var path = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+        return AdminPathPrefixes.Any(prefix => path.Equals(prefix, StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase));
+    }
+
     private RenderFragment NavItem(string href, string icon, string text) => @<a class="mail-nav__item" href="@href">
         <span class="mail-nav__icon">@icon</span>
         <span class="mail-nav__text">@text</span>

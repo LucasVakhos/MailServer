@@ -1,27 +1,48 @@
 @page "/login"
+@layout Layout.AuthLayout
 @inject NavigationManager Nav
 
-<h1>Вход</h1>
-<div class="card" style="max-width:420px">
+<div class="card auth-login-card">
+    <h1>Вход</h1>
+    <p class="muted">Введите логин или email, чтобы открыть почту.</p>
+
     <label>Логин или email</label>
     <input class="input" @bind="login" />
+
     <label>Пароль</label>
-    <input class="input" type="password" @bind="password" />
-    <br /><br />
-    <button class="btn" @onclick="DoLogin">Войти</button>
+    <input class="input" type="password" @bind="password" @onkeydown="HandleKey" />
+
     @if (!string.IsNullOrWhiteSpace(error))
     {
-        <p class="muted">@error</p>
+        <p class="auth-error">@error</p>
     }
+
+    <div class="auth-actions">
+        <button class="btn auth-main-btn" @onclick="DoLogin">Войти</button>
+    </div>
+
+    <div class="auth-switch">
+        Нет ящика?
+        <a href="/register">Зарегистрироваться</a>
+    </div>
 </div>
 
 @code {
-    string login = "admin@local.test";
-    string password = "123456";
-    string error = "";
-    void DoLogin()
+    private string login = "admin@local.test";
+    private string password = "123456";
+    private string error = "";
+
+    private void DoLogin()
     {
-        if (Session.Login(login, password)) Nav.NavigateTo("/");
-        else error = "Неверный логин или пароль";
+        error = "";
+        if (Session.Login(login, password))
+            Nav.NavigateTo("/mailbox/Inbox", replace: true);
+        else
+            error = "Неверный логин или пароль";
+    }
+
+    private void HandleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") DoLogin();
     }
 }

@@ -1,0 +1,46 @@
+@page "/earth-deploy"
+@inject GH.MailServer.Web.Services.Infrastructure.ReturnToEarthService Earth
+
+<PageTitle>Earth Deploy</PageTitle>
+
+<h1>⚙️ Return-to-Earth Deploy</h1>
+<p class="muted">Production landing zone for Docker, Kubernetes, DNS, secrets and observability.</p>
+
+@{ var snap = Earth.Snapshot(); }
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Ready units</div><div class="stat-card__value">@snap.ReadyUnits / @snap.TotalUnits</div></div>
+    <div class="stat-card"><div class="stat-card__label">Status</div><div class="stat-card__value">Landing Zone</div></div>
+</div>
+
+<section class="panel">
+    <h2>Deployment units</h2>
+    <DxGrid Data="@(snap.Units)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Path">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <code>@GridDisplay.Text(row, "Path")</code>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn FieldName="Notes" Caption="Notes" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>Operator notes</h2>
+    <ul>
+        @foreach (var note in snap.OperatorNotes)
+        {
+            <li>@note</li>
+        }
+    </ul>
+</section>

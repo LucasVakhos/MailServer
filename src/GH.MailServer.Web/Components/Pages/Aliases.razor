@@ -30,23 +30,25 @@ else
 
     <div class="card">
         <h3>Алиасы</h3>
-        <table class="table">
-            <thead><tr><th>Source</th><th>Target</th><th>Enabled</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var alias in aliases)
-                {
-                    <tr>
-                        <td>@alias.Source</td>
-                        <td>@alias.Target</td>
-                        <td>@(alias.Enabled ? "yes" : "no")</td>
-                        <td>
-                            <button class="btn secondary" @onclick="() => Edit(alias)">Edit</button>
-                            <button class="btn danger" @onclick="() => Delete(alias.Source)">Delete</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <DxGrid Data="@(aliases)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Source" Caption="Source" />
+        <DxGridDataColumn FieldName="Target" Caption="Target" />
+        <DxGridDataColumn Caption="Enabled">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "yes" : "no")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<AliasInfo>(cellContext.DataItem); }
+                <button class="btn secondary" @onclick="@(() => Edit(row))">Edit</button>
+                <button class="btn danger" @onclick="@(() => Delete(row.Source))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 }
 

@@ -1,0 +1,32 @@
+@page "/anomalies"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>Anomalies</PageTitle>
+
+<h1>🚨 Anomaly Detector</h1>
+<p class="muted">Latency spikes, bounce spikes, complaint spikes, queue stalls, SMTP floods and IMAP abuse.</p>
+
+<section class="panel">
+    <DxGrid Data="@(TelemetrySvc.GetAnomalies())" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Time">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "TimestampUtc", "HH:mm:ss")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Type">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Type")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Severity" Caption="Severity" />
+        <DxGridDataColumn FieldName="Pipeline" Caption="Pipeline" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="Summary" Caption="Summary" />
+        <DxGridDataColumn FieldName="RecommendedAction" Caption="Action" />
+    </Columns>
+</DxGrid>
+</section>

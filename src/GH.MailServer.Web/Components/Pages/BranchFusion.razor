@@ -1,0 +1,116 @@
+@page "/branch-fusion"
+@inject TrinityBranchService Trinity
+
+<PageTitle>Branch Fusion</PageTitle>
+
+<h1>☢️ Branch Fusion</h1>
+<p class="muted">Creation + Return-to-Earth + Agents + MailNet in one evolution board.</p>
+
+@{ var snap = Trinity.Snapshot(); }
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Version</div><div class="stat-card__value">@snap.Version</div></div>
+    <div class="stat-card"><div class="stat-card__label">Fusion score</div><div class="stat-card__value">@snap.FusionScore.ToString("0.0")%</div></div>
+    <div class="stat-card"><div class="stat-card__label">Earth ready</div><div class="stat-card__value">@snap.Earth.ReadyUnits / @snap.Earth.TotalUnits</div></div>
+    <div class="stat-card"><div class="stat-card__label">GHMP trust</div><div class="stat-card__value">@snap.MailNet.AverageTrust.ToString("0.000")</div></div>
+</div>
+
+<section class="panel">
+    <h2>Mission</h2>
+    <p>@snap.Mission</p>
+</section>
+
+<section class="panel">
+    <h2>🌱 Creation Branch</h2>
+    <DxGrid Data="@(snap.Creation.Seeds)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Seed">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b><br />@GridDisplay.Text(row, "Purpose")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Kind" Caption="Kind" />
+        <DxGridDataColumn Caption="Readiness">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "ReadinessPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Stage" Caption="Stage" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>⚙️ Return-to-Earth</h2>
+    <DxGrid Data="@(snap.Earth.Units)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Unit">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Path">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <code>@GridDisplay.Text(row, "Path")</code>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn FieldName="Notes" Caption="Notes" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>🧠 Agent Branch</h2>
+    <DxGrid Data="@(snap.Agents.Agents)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Agent">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b><br />@GridDisplay.Text(row, "Mission")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Domain" Caption="Domain" />
+        <DxGridDataColumn Caption="Autonomy">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "AutonomyPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Mode" Caption="Mode" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>🌍 MailNet Branch</h2>
+    <DxGrid Data="@(snap.MailNet.Nodes)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Node">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Id")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="TrustTier" Caption="Tier" />
+        <DxGridDataColumn Caption="Trust">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "TrustScore", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Latency">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "LatencyMs") ms
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="CryptoMode" Caption="Crypto" />
+    </Columns>
+</DxGrid>
+</section>

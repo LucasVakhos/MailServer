@@ -8,84 +8,118 @@
 }
 else
 {
-    <h1>@MailboxTitle</h1>
-    <div class="card">
-        <div class="toolbar">
-            <input class="input" style="max-width:420px" placeholder="Поиск: from / to / subject / body" @bind="search" @bind:event="oninput" />
-            <button class="btn" @onclick="Refresh">Обновить</button>
-            <label class="muted"><input type="checkbox" @bind="groupThreads" /> Threads</label>
-            <select class="input small-input" @bind="targetFolder">
-                @foreach (var folder in folders.Where(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)))
+    <section class="gmail-page">
+        <div class="gmail-toolbar card">
+            <div class="gmail-toolbar-left">
+                <button type="button" class="gmail-icon-btn" title="Обновить" @onclick="Refresh">⟳</button>
+                <button type="button" class="gmail-icon-btn" title="Написать" @onclick="Compose">✉</button>
+                <h1>@MailboxTitleRu</h1>
+            </div>
+
+            <div class="gmail-search">
+                <span>🔎</span>
+                <input placeholder="Поиск в почте" @bind="search" @bind:event="oninput" @onkeyup="OnSearchKeyUp" />
+                @if (!string.IsNullOrWhiteSpace(search))
                 {
-                    <option value="@folder">@folder</option>
+                    <button type="button" class="gmail-clear" title="Очистить" @onclick="ClearSearch">×</button>
                 }
-            </select>
+            </div>
+
+            <div class="gmail-toolbar-right">
+                <label class="gmail-check"><input type="checkbox" @bind="groupThreads" @bind:after="Refresh" /> Цепочки</label>
+                <select class="gmail-select" @bind="targetFolder">
+                    @foreach (var folder in folders.Where(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <option value="@folder">@FolderCaption(folder)</option>
+                    }
+                </select>
+            </div>
         </div>
 
-        <table class="grid mailbox-grid">
-            <thead>
-            <tr>
-                <th style="width:44px">★</th>
-                <th style="width:64px">#</th>
-                <th>От</th>
-                <th>Кому</th>
-                <th>Тема</th>
-                <th>Дата</th>
-                <th style="width:220px"></th>
-            </tr>
-            </thead>
-            <tbody>
-            @if (groupThreads)
-            {
-                @foreach (var m in threads)
+        <div class="gmail-content card">
+            <div class="gmail-list @(selected is null ? "gmail-list_full" : string.Empty)">
+                @if (Rows.Count == 0)
                 {
-                    <tr class="@(m.IsRead ? "" : "unread-row")">
-                        <td><button class="link-btn star-btn @(m.IsStarred ? "starred" : "")" title="Звезда" @onclick="() => ToggleStar(m)">@(m.IsStarred ? "★" : "☆")</button></td>
-                        <td>@m.No</td>
-                        <td>@m.From</td>
-                        <td>@m.To</td>
-                        <td>
-                            <a href="/message/@Uri.EscapeDataString(MailboxTitle)/@Uri.EscapeDataString(m.FileName)">@m.Subject</a>
-                            @if (m.MessageCount > 1) { <span class="pill">@m.MessageCount писем</span> }
-                            @if (m.UnreadCount > 0) { <span class="pill">@m.UnreadCount new</span> }
-                            @if (m.HasAttachments) { <span class="pill">file</span> }
-                            @if (!string.IsNullOrWhiteSpace(m.Snippet)) { <div class="muted snippet">@m.Snippet</div> }
-                        </td>
-                        <td>@m.Date.ToString("yyyy-MM-dd HH:mm")</td>
-                        <td>
-                            <button class="btn small-action" @onclick="() => MarkUnread(m)">Unread</button>
-                            <button class="btn small-action warn" @onclick="() => MoveTo(m)">Move</button>
-                            <button class="btn small-action danger" @onclick="() => Delete(m)">Delete</button>
-                        </td>
-                    </tr>
+                    <div class="gmail-empty">
+                        <div class="gmail-empty-icon">📭</div>
+                        <b>Писем нет</b>
+                        <span>Здесь появятся новые сообщения.</span>
+                    </div>
                 }
-            }
-            else
-            {
-                @foreach (var m in messages)
+                else
                 {
-                    <tr class="@(m.IsRead ? "" : "unread-row")">
-                        <td><button class="link-btn star-btn @(m.IsStarred ? "starred" : "")" title="Звезда" @onclick="() => ToggleStar(m)">@(m.IsStarred ? "★" : "☆")</button></td>
-                        <td>@m.No</td>
-                        <td>@m.From</td>
-                        <td>@m.To</td>
-                        <td>
-                            <a href="/message/@Uri.EscapeDataString(MailboxTitle)/@Uri.EscapeDataString(m.FileName)">@m.Subject</a>
-                            @if (m.HasAttachments) { <span class="pill">file</span> }
-                            @if (!string.IsNullOrWhiteSpace(m.Snippet)) { <div class="muted snippet">@m.Snippet</div> }
-                        </td>
-                        <td>@m.Date.ToString("yyyy-MM-dd HH:mm")</td>
-                        <td>
-                            <button class="btn small-action" @onclick="() => MarkUnread(m)">Unread</button>
-                            <button class="btn small-action warn" @onclick="() => MoveTo(m)">Move</button>
-                            <button class="btn small-action danger" @onclick="() => Delete(m)">Delete</button>
-                        </td>
-                    </tr>
+                    @foreach (var row in Rows)
+                    {
+                        var active = selected?.FileName == row.FileName;
+                        <article class="gmail-row @(row.IsRead ? string.Empty : "gmail-row_unread") @(active ? "gmail-row_active" : string.Empty)" @onclick="@(() => Select(row))">
+                            <div class="gmail-row-check" @onclick:stopPropagation="true">
+                                <input type="checkbox" />
+                            </div>
+                            <button type="button" class="gmail-star @(row.IsStarred ? "gmail-star_on" : string.Empty)" title="Звезда" @onclick="@(() => ToggleStar(row))" @onclick:stopPropagation="true">@(row.IsStarred ? "★" : "☆")</button>
+                            <div class="gmail-from">@row.From</div>
+                            <div class="gmail-message-line">
+                                <span class="gmail-subject">@row.Subject</span>
+                                @if (row.MessageCount > 1)
+                                {
+                                    <span class="gmail-pill">@row.MessageCount</span>
+                                }
+                                @if (row.HasAttachments)
+                                {
+                                    <span class="gmail-attach">📎</span>
+                                }
+                                <span class="gmail-snippet">@row.Snippet</span>
+                            </div>
+                            <div class="gmail-date">@FormatDate(row.Date)</div>
+                        </article>
+                    }
                 }
+            </div>
+
+            @if (selected is not null)
+            {
+                <aside class="gmail-reader">
+                    <div class="gmail-reader-top">
+                        <button type="button" class="gmail-icon-btn" title="Скрыть" @onclick="ClosePreview">‹</button>
+                        <button type="button" class="gmail-icon-btn" title="Ответить" @onclick="ReplySelected">↩</button>
+                        <button type="button" class="gmail-icon-btn" title="Непрочитанное" @onclick="MarkSelectedUnread">✉</button>
+                        <button type="button" class="gmail-icon-btn" title="Переместить" @onclick="MoveSelected">📁</button>
+                        <button type="button" class="gmail-icon-btn danger" title="Удалить" @onclick="DeleteSelected">🗑</button>
+                    </div>
+
+                    <div class="gmail-reader-body">
+                        <h2>@selected.Subject</h2>
+                        <div class="gmail-reader-meta">
+                            <div class="gmail-avatar">@Avatar(selected.From)</div>
+                            <div>
+                                <div><b>@selected.From</b></div>
+                                <div class="muted">Кому: @selected.To</div>
+                            </div>
+                            <div class="gmail-reader-date">@selected.Date.ToString("yyyy-MM-dd HH:mm")</div>
+                        </div>
+
+                        @if (selected.Attachments.Count > 0)
+                        {
+                            <div class="gmail-attachments">
+                                @foreach (var file in selected.Attachments)
+                                {
+                                    <span class="gmail-attachment">📎 @file.FileName (@FormatSize(file.Size))</span>
+                                }
+                            </div>
+                        }
+
+                        <pre class="gmail-body-text">@NormalizeBody(selected.Body)</pre>
+
+                        <details class="gmail-details">
+                            <summary>Технические заголовки</summary>
+                            <div><b>Message-ID:</b> @selected.MessageId</div>
+                            <div><b>Thread-ID:</b> @selected.ThreadId</div>
+                            <div><b>Файл:</b> @selected.FileName</div>
+                        </details>
+                    </div>
+                </aside>
             }
-            </tbody>
-        </table>
-    </div>
+        </div>
+    </section>
 }
 
 @code {
@@ -97,66 +131,143 @@ else
     IReadOnlyList<string> folders = [];
     IReadOnlyList<MailRow> messages = [];
     IReadOnlyList<MailThreadRow> threads = [];
+    MailMessageView? selected;
+    string? selectedFileName;
+
     string MailboxTitle => string.IsNullOrWhiteSpace(MailboxName) ? "Inbox" : Uri.UnescapeDataString(MailboxName);
+    string MailboxTitleRu => FolderCaption(MailboxTitle);
+
+    IReadOnlyList<GmailRow> Rows => groupThreads
+        ? threads.Select(GmailRow.FromThread).ToList()
+        : messages.Select(GmailRow.FromMessage).ToList();
 
     protected override void OnParametersSet() => Refresh();
 
     void Refresh()
     {
         if (!Session.IsLoggedIn) return;
+
         Mail.EnsureMailbox(Session.CurrentEmail);
         folders = Mail.ListFolders(Session.CurrentEmail);
         if (!folders.Contains(targetFolder, StringComparer.OrdinalIgnoreCase))
             targetFolder = folders.FirstOrDefault(x => !x.Equals(MailboxTitle, StringComparison.OrdinalIgnoreCase)) ?? "Inbox";
+
         messages = Mail.List(Session.CurrentEmail, MailboxTitle, search);
         threads = Mail.ListThreads(Session.CurrentEmail, MailboxTitle, search);
+
+        if (!string.IsNullOrWhiteSpace(selectedFileName))
+            selected = Mail.Read(Session.CurrentEmail, MailboxTitle, selectedFileName);
     }
 
-    void ToggleStar(MailRow row)
+    void Select(GmailRow row)
+    {
+        selectedFileName = row.FileName;
+        selected = Mail.Read(Session.CurrentEmail, MailboxTitle, row.FileName);
+        if (selected is not null)
+            Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, row.FileName, true);
+        Refresh();
+    }
+
+    void ClosePreview()
+    {
+        selectedFileName = null;
+        selected = null;
+    }
+
+    void Compose() => Nav.NavigateTo("/compose");
+
+    void ReplySelected()
+    {
+        if (selected is null) return;
+        Nav.NavigateTo(BuildComposeUrl(selected.From, EnsureReplySubject(selected.Subject), BuildQuotedBody(selected), "reply", selected));
+    }
+
+    void MarkSelectedUnread()
+    {
+        if (selected is null) return;
+        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, selected.FileName, false);
+        ClosePreview();
+        Refresh();
+    }
+
+    void MoveSelected()
+    {
+        if (selected is null) return;
+        Mail.Move(Session.CurrentEmail, MailboxTitle, selected.FileName, targetFolder);
+        ClosePreview();
+        Refresh();
+    }
+
+    void DeleteSelected()
+    {
+        if (selected is null) return;
+        Mail.Delete(Session.CurrentEmail, MailboxTitle, selected.FileName);
+        ClosePreview();
+        Refresh();
+    }
+
+    void ToggleStar(GmailRow row)
     {
         Mail.ToggleStar(Session.CurrentEmail, MailboxTitle, row.FileName);
         Refresh();
     }
 
-    void ToggleStar(MailThreadRow row)
+    void ClearSearch()
     {
-        Mail.ToggleStar(Session.CurrentEmail, MailboxTitle, row.FileName);
+        search = "";
         Refresh();
     }
 
-    void MarkUnread(MailRow row)
+    void OnSearchKeyUp(KeyboardEventArgs e)
     {
-        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, row.FileName, false);
-        Refresh();
+        if (e.Key == "Enter")
+            Refresh();
     }
 
-    void MarkUnread(MailThreadRow row)
+    string BuildComposeUrl(string to, string subject, string body, string mode, MailMessageView msg)
     {
-        Mail.MarkAsRead(Session.CurrentEmail, MailboxTitle, row.FileName, false);
-        Refresh();
+        var query = new Dictionary<string, string?>
+        {
+            ["mode"] = mode,
+            ["to"] = to,
+            ["subject"] = subject,
+            ["body"] = body,
+            ["threadId"] = msg.ThreadId,
+            ["inReplyTo"] = msg.MessageId,
+            ["references"] = msg.References
+        };
+
+        return "/compose?" + string.Join("&", query
+            .Where(x => !string.IsNullOrWhiteSpace(x.Value))
+            .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value!)));
     }
 
-    void MoveTo(MailRow row)
+    static string EnsureReplySubject(string subject) => subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? subject : "Re: " + subject;
+    static string BuildQuotedBody(MailMessageView msg) => $"\n\n--- Исходное письмо от {msg.From}, {msg.Date:yyyy-MM-dd HH:mm} ---\n" + QuoteText(msg.Body);
+    static string QuoteText(string text) => string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Select(x => "> " + x));
+    static string NormalizeBody(string? text) => WebUtility.HtmlDecode(text ?? string.Empty).Replace("\r\n", "\n");
+    static string FormatDate(DateTime date) => date.Date == DateTime.Today ? date.ToString("HH:mm") : date.ToString("dd.MM.yyyy");
+    static string FormatSize(long bytes) => bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.#} KB" : $"{bytes / 1024.0 / 1024.0:0.#} MB";
+
+    static string Avatar(string from)
     {
-        Mail.Move(Session.CurrentEmail, MailboxTitle, row.FileName, targetFolder);
-        Refresh();
+        var clean = string.IsNullOrWhiteSpace(from) ? "?" : from.Trim();
+        return clean[..1].ToUpperInvariant();
     }
 
-    void MoveTo(MailThreadRow row)
+    static string FolderCaption(string folder) => folder switch
     {
-        Mail.Move(Session.CurrentEmail, MailboxTitle, row.FileName, targetFolder);
-        Refresh();
-    }
+        "Inbox" => "Входящие",
+        "Sent" => "Отправленные",
+        "Drafts" => "Черновики",
+        "Spam" => "Спам",
+        "Trash" => "Корзина",
+        _ => folder
+    };
 
-    void Delete(MailRow row)
+    sealed record GmailRow(string FileName, string From, string To, string Subject, DateTime Date, bool HasAttachments, bool IsRead, bool IsStarred, string Snippet, int MessageCount)
     {
-        Mail.Delete(Session.CurrentEmail, MailboxTitle, row.FileName);
-        Refresh();
-    }
-
-    void Delete(MailThreadRow row)
-    {
-        Mail.Delete(Session.CurrentEmail, MailboxTitle, row.FileName);
-        Refresh();
+        public static GmailRow FromMessage(MailRow row) => new(row.FileName, row.From, row.To, row.Subject, row.Date, row.HasAttachments, row.IsRead, row.IsStarred, row.Snippet, 1);
+        public static GmailRow FromThread(MailThreadRow row) => new(row.FileName, row.From, row.To, row.Subject, row.Date, row.HasAttachments, row.UnreadCount == 0, row.IsStarred, row.Snippet, row.MessageCount);
     }
 }

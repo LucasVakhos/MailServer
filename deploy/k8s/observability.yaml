@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gh-mail-observability-notes
+  namespace: gh-mail-cloud
+data:
+  prometheus-targets: "gh-mail-web/api/health, gh-mail-smtp:2525"
+  grafana-dashboard: "Stage fusion, queue depth, GHMP trust, agent autonomy, DKIM/SPF/DMARC health"

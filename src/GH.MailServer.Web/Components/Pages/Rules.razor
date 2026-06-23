@@ -17,25 +17,37 @@ else
         </div>
         @if (!string.IsNullOrWhiteSpace(status)) { <p class="muted">@status</p> }
 
-        <table class="grid">
-            <thead><tr><th>On</th><th>Порядок</th><th>Имя</th><th>Условие</th><th>Действие</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var r in rules)
-            {
-                <tr>
-                    <td>@(r.Enabled ? "✅" : "—")</td>
-                    <td>@r.Order</td>
-                    <td>@r.Name</td>
-                    <td>@r.Field @r.Operator "@r.Value"</td>
-                    <td>@DescribeAction(r)</td>
-                    <td>
-                        <button class="btn" @onclick="() => Edit(r)">Edit</button>
-                        <button class="btn danger" @onclick="() => Delete(r.Id)">Delete</button>
-                    </td>
-                </tr>
-            }
-            </tbody>
-        </table>
+        <DxGrid Data="@(rules)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="On">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "✅" : "—")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Order" Caption="Порядок" />
+        <DxGridDataColumn FieldName="Name" Caption="Имя" />
+        <DxGridDataColumn Caption="Условие">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "Field") @GridDisplay.Text(row, "Operator") "@GridDisplay.Text(row, "Value")"
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Действие">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<MailRule>(cellContext.DataItem); }
+                @DescribeAction(row)
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<MailRule>(cellContext.DataItem); }
+                <button class="btn" @onclick="@(() => Edit(row))">Edit</button>
+                <button class="btn danger" @onclick="@(() => Delete(row.Id))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 
     <div class="card">

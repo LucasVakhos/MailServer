@@ -1,0 +1,43 @@
+@page "/billing"
+@inject CloudControlPlaneService CloudControl
+
+<PageTitle>Billing</PageTitle>
+<h1>💳 Billing Engine</h1>
+<p class="muted">Usage metering by messages, storage, API calls and relay auth.</p>
+
+<DxGrid Data="@(CloudControl.Billing())" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Tenant" Caption="Tenant" />
+        <DxGridDataColumn FieldName="Plan" Caption="Plan" />
+        <DxGridDataColumn Caption="Messages">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Messages", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Storage">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Storage", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="API">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Api", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Relay">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Relay", "0.00")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Total">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Format(row, "Total", "0.00") @GridDisplay.Text(row, "Currency")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>

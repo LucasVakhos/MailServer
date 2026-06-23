@@ -1,0 +1,67 @@
+@page "/public-api"
+@inject ApiKeyService ApiKeys
+@inject TenantService Tenants
+
+<PageTitle>Public API</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Public API / SDK / Relay Gateway</h1>
+        <p>REST API v1, tenant-scoped API keys, SDK stubs, sandbox mode and SMTP relay auth.</p>
+    </div>
+    <a class="btn-primary" href="/api-docs" target="_blank">Swagger</a>
+</div>
+
+<section class="cards-grid">
+    <article class="stat-card">
+        <div class="stat-card__label">Base URL</div>
+        <div class="stat-card__value">/v1</div>
+        <div class="stat-card__hint">Send, bulk, campaigns, events, analytics</div>
+    </article>
+    <article class="stat-card">
+        <div class="stat-card__label">Auth</div>
+        <div class="stat-card__value">Bearer</div>
+        <div class="stat-card__hint">System keys + tenant keys</div>
+    </article>
+    <article class="stat-card">
+        <div class="stat-card__label">SDK</div>
+        <div class="stat-card__value">4</div>
+        <div class="stat-card__hint">C#, TS, Python, PHP</div>
+    </article>
+    <article class="stat-card">
+        <div class="stat-card__label">Relay</div>
+        <div class="stat-card__value">587</div>
+        <div class="stat-card__hint">AUTH LOGIN / XOAUTH2 / APIKEY</div>
+    </article>
+</section>
+
+<section class="panel">
+    <h2>REST endpoints</h2>
+    <pre>POST /v1/send
+POST /v1/send/bulk
+POST /v1/campaigns
+GET  /v1/messages/{id}
+GET  /v1/events
+GET  /v1/analytics</pre>
+</section>
+
+<section class="panel">
+    <h2>Sandbox modes</h2>
+    <p><b>deliver</b> queues real delivery, <b>accept</b> accepts without delivery, <b>simulate</b> returns fake success, <b>do-not-deliver</b> suppresses delivery.</p>
+</section>
+
+<section class="panel">
+    <h2>SDK downloads</h2>
+    <div class="toolbar">
+        <a class="btn-secondary" href="/v1/sdk/csharp">C#</a>
+        <a class="btn-secondary" href="/v1/sdk/typescript">JS/TS</a>
+        <a class="btn-secondary" href="/v1/sdk/python">Python</a>
+        <a class="btn-secondary" href="/v1/sdk/php">PHP</a>
+        <a class="btn-secondary" href="/v1/docs">Markdown docs</a>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Keys</h2>
+    <p>System keys: @ApiKeys.ListKeys().Count. Tenant keys: @Tenants.ListTenants().Sum(x => x.ApiKeys.Count).</p>
+</section>

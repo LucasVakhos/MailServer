@@ -1,0 +1,37 @@
+@page "/slo"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>SLO / SLA</PageTitle>
+
+<h1>🎯 SLO / SLA Engine</h1>
+<p class="muted">Delivery latency, queue lag, API latency and uptime objectives.</p>
+
+<section class="panel">
+    <DxGrid Data="@(TelemetrySvc.EvaluateSlos())" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Id" Caption="ID" />
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="MetricName" Caption="Metric" />
+        <DxGridDataColumn Caption="Target">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "Operator") @GridDisplay.Text(row, "Target")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Current">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "Current", "0.###")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn FieldName="Notes" Caption="Notes" />
+    </Columns>
+</DxGrid>
+</section>

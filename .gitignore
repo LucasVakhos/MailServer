@@ -4,3 +4,4 @@ obj/
 *.user
 *.suo
 *.zip
+VS.Helper.Zip.xml

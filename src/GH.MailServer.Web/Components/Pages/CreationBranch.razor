@@ -1,0 +1,48 @@
+@page "/creation-branch"
+@inject GH.MailServer.Web.Services.Creation.CreationBranchService Creation
+
+<PageTitle>Creation Branch</PageTitle>
+
+<h1>🌱 Creation Branch</h1>
+<p class="muted">Controlled generation of agents, protocols, synthetic worlds and trust economies.</p>
+
+@{ var snap = Creation.Snapshot(); }
+
+<div class="cards-grid">
+    <div class="stat-card"><div class="stat-card__label">Mission</div><div class="stat-card__value">@snap.Name</div></div>
+    <div class="stat-card"><div class="stat-card__label">Readiness</div><div class="stat-card__value">@snap.ReadinessPercent%</div></div>
+    <div class="stat-card"><div class="stat-card__label">Seeds</div><div class="stat-card__value">@snap.Seeds.Count</div></div>
+</div>
+
+<section class="panel">
+    <h2>Digital life seeds</h2>
+    <DxGrid Data="@(snap.Seeds)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Name">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Name")</b>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Kind" Caption="Kind" />
+        <DxGridDataColumn FieldName="Purpose" Caption="Purpose" />
+        <DxGridDataColumn Caption="Readiness">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "ReadinessPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Stage" Caption="Stage" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="panel">
+    <h2>Guardrails</h2>
+    <ul>
+        @foreach (var rule in snap.Guardrails)
+        {
+            <li>@rule</li>
+        }
+    </ul>
+</section>

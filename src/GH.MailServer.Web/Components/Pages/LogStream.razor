@@ -1,0 +1,27 @@
+@page "/log-stream"
+@using GH.MailServer.Web.Services.Telemetry
+@inject TelemetryService TelemetrySvc
+
+<PageTitle>Log Stream</PageTitle>
+
+<h1>🧾 Live Log Stream</h1>
+<p class="muted">Structured logs with tenant, node, region, severity, message-id and pipeline correlation.</p>
+
+<section class="panel">
+    <DxGrid Data="@(TelemetrySvc.GetLogs().Take(120))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Time">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "TimestampUtc", "HH:mm:ss")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Severity" Caption="Severity" />
+        <DxGridDataColumn FieldName="TenantId" Caption="Tenant" />
+        <DxGridDataColumn FieldName="MessageId" Caption="Message" />
+        <DxGridDataColumn FieldName="Pipeline" Caption="Pipeline" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="Message" Caption="Text" />
+    </Columns>
+</DxGrid>
+</section>

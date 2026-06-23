@@ -8,6 +8,15 @@
       "enabled": true,
       "quotaMb": 1024,
       "email": "admin@local.test"
+    },
+    {
+      "login": "zoo",
+      "domain": "local.test",
+      "password": "42220",
+      "role": "user",
+      "enabled": true,
+      "quotaMb": 1024,
+      "email": "zoo@local.test"
     }
   ]
 }

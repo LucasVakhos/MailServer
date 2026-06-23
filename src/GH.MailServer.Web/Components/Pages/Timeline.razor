@@ -1,0 +1,19 @@
+@page "/timeline/{MessageId}"
+@inject TrackingService Tracking
+
+<h1>Mail Timeline</h1>
+
+@if (!string.IsNullOrWhiteSpace(MessageId))
+{
+    <DxGrid Data="@(Tracking.Timeline(MessageId))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Utc" Caption="UTC" />
+        <DxGridDataColumn FieldName="Event" Caption="Event" />
+        <DxGridDataColumn FieldName="Details" Caption="Details" />
+    </Columns>
+</DxGrid>
+}
+
+@code {
+    [Parameter] public string? MessageId { get; set; }
+}

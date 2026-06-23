@@ -1,0 +1,83 @@
+@page "/security"
+@inject SecurityComplianceService SecuritySvc
+
+<PageTitle>Security & Compliance</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Security & Compliance</h1>
+        <p>DLP, quarantine, audit, journal, legal hold and zero-trust controls.</p>
+    </div>
+    <button class="primary-btn" @onclick="Refresh">Обновить</button>
+</section>
+
+<div class="dashboard-grid">
+    <article class="stat-card"><span>DLP rules</span><strong>@_overview?.DlpRuleCount</strong></article>
+    <article class="stat-card"><span>Quarantine</span><strong>@_overview?.QuarantineCount</strong></article>
+    <article class="stat-card"><span>Audit</span><strong>@_overview?.AuditCount</strong></article>
+    <article class="stat-card"><span>Journal</span><strong>@_overview?.JournalCount</strong></article>
+    <article class="stat-card"><span>Legal hold</span><strong>@_overview?.LegalHoldCount</strong></article>
+</div>
+
+<section class="panel">
+    <h2>DLP quick scan</h2>
+    <div class="form-grid">
+        <label>Subject <input @bind="_subject" /></label>
+        <label>Plain text <textarea @bind="_plain"></textarea></label>
+    </div>
+    <button class="primary-btn" @onclick="Scan">Scan</button>
+    @if (_scan is not null)
+    {
+        <p><b>Decision:</b> @_scan.Decision, <b>risk:</b> @_scan.RiskScore</p>
+        <ul>
+            @foreach (var finding in _scan.Findings)
+            {
+                <li>@finding.RuleName → @finding.Action (@finding.Score): @finding.Sample</li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="panel">
+    <h2>Audit</h2>
+    <DxGrid Data="@(_audit)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Action" Caption="Action" />
+        <DxGridDataColumn FieldName="Actor" Caption="Actor" />
+        <DxGridDataColumn FieldName="Target" Caption="Target" />
+    </Columns>
+</DxGrid>
+</section>
+
+@code {
+    private SecurityOverview? _overview;
+    private IReadOnlyList<AuditEntry> _audit = [];
+    private GH.MailServer.Web.Services.Compliance.DlpScanResult? _scan;
+    private string _subject = "Invoice with secret token";
+    private string _plain = "api_key = gh_demo_secret_1234567890";
+
+    protected override void OnInitialized() => Refresh();
+
+    private void Refresh()
+    {
+        _overview = SecuritySvc.GetOverview();
+        _audit = SecuritySvc.ListAudit(take: 100);
+    }
+
+    private void Scan()
+    {
+        _scan = SecuritySvc.ScanDlp(null, new DlpScanRequest
+        {
+            Subject = _subject,
+            PlainText = _plain,
+            Actor = Session.CurrentEmail
+        });
+        Refresh();
+    }
+}

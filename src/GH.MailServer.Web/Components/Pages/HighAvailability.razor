@@ -1,0 +1,155 @@
+@page "/ha-cluster"
+@using GH.MailServer.Web.Services.Cluster
+@inject HighAvailabilityService HaSvc
+
+<h1>HA Cluster / Geo Replication</h1>
+
+@{
+    var snapshot = HaSvc.Snapshot();
+    var plan = HaSvc.BuildFailoverPlan();
+}
+
+<div class="card toolbar">
+    <span class="pill @(snapshot.Health == "healthy" ? "ok" : snapshot.Health == "degraded" ? "warn" : "danger")">Health: @snapshot.Health</span>
+    <span class="pill">Leader: @snapshot.LeaderNode</span>
+    <span class="pill @(snapshot.Quorum ? "ok" : "danger")">Quorum: @(snapshot.Quorum ? "yes" : "no")</span>
+    <span class="pill">Nodes: @snapshot.OnlineNodes / @snapshot.TotalNodes</span>
+    <span class="pill @(snapshot.MaxReplicationLagSeconds < 60 ? "ok" : snapshot.MaxReplicationLagSeconds < 300 ? "warn" : "danger")">Max lag: @snapshot.MaxReplicationLagSeconds sec</span>
+</div>
+
+<div class="card toolbar">
+    <button @onclick="LocalHeartbeat">Local heartbeat</button>
+    <button @onclick="SimulateStandbyHeartbeat">Standby heartbeat</button>
+    <button @onclick="PromoteStandby">Simulate failover</button>
+</div>
+
+@if (_lastEvent is not null)
+{
+    <div class="card muted">
+        @_lastEvent.CreatedUtc.ToString("u") — @_lastEvent.Type: @_lastEvent.Message
+    </div>
+}
+
+<h2>Nodes</h2>
+<DxGrid Data="@(snapshot.Nodes)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Node" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="Role" Caption="Role" />
+        <DxGridDataColumn FieldName="Roles" Caption="Services" />
+        <DxGridDataColumn Caption="Status">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "IsOnline") ? "online" : "offline")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="QueueDepth" Caption="Queue" />
+        <DxGridDataColumn Caption="CPU">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "CpuPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="RAM">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "MemoryPercent")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Last seen UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "LastSeenUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+<h2>Geo replication</h2>
+<DxGrid Data="@(snapshot.Replication)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="SourceRegion" Caption="Source" />
+        <DxGridDataColumn FieldName="TargetRegion" Caption="Target" />
+        <DxGridDataColumn FieldName="Mode" Caption="Mode" />
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn Caption="Lag">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "LagSeconds") sec
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="ReplicatedObjects" Caption="Objects" />
+        <DxGridDataColumn Caption="Last sync UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "LastSyncUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+
+<h2>Mail shards</h2>
+<DxGrid Data="@(snapshot.Shards)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Shard" />
+        <DxGridDataColumn FieldName="PrimaryNode" Caption="Primary" />
+        <DxGridDataColumn FieldName="ReplicaNode" Caption="Replica" />
+        <DxGridDataColumn Caption="Range">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "RangeStart") - @GridDisplay.Text(row, "RangeEnd")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="ObjectCount" Caption="Objects" />
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+    </Columns>
+</DxGrid>
+
+<h2>Failover plan</h2>
+<div class="card">
+    <b>Source:</b> @plan.SourceNode<br />
+    <b>Target:</b> @plan.TargetNode (@plan.TargetRegion)<br />
+    <b>Can promote:</b> @(plan.CanPromote ? "yes" : "no")<br />
+    <b>Estimated RTO:</b> @plan.EstimatedRto.TotalMinutes min
+    <ol>
+        @foreach (var step in plan.Steps)
+        {
+            <li>@step</li>
+        }
+    </ol>
+</div>
+
+<h2>Recent HA events</h2>
+<DxGrid Data="@(snapshot.Events)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Type" Caption="Type" />
+        <DxGridDataColumn FieldName="Node" Caption="Node" />
+        <DxGridDataColumn FieldName="Severity" Caption="Severity" />
+        <DxGridDataColumn FieldName="Message" Caption="Message" />
+    </Columns>
+</DxGrid>
+
+@code {
+    private HaFailoverEvent? _lastEvent;
+
+    private void LocalHeartbeat()
+    {
+        HaSvc.Heartbeat();
+    }
+
+    private void SimulateStandbyHeartbeat()
+    {
+        HaSvc.Heartbeat("ghmail-eu-standby-01", "eu-west", "standby", "smtp,queue,storage");
+    }
+
+    private void PromoteStandby()
+    {
+        _lastEvent = HaSvc.Promote("ghmail-eu-primary-01");
+    }
+}

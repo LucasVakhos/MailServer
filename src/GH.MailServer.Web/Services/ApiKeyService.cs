@@ -10,12 +10,14 @@ namespace GH.MailServer.Web.Services;
 public sealed class ApiKeyService
 {
     private readonly WebMailOptions _options;
+    private readonly TenantService _tenants;
     private readonly JsonSerializerOptions _json = new() { WriteIndented = true };
     private readonly ConcurrentDictionary<string, RateBucket> _rate = new();
 
-    public ApiKeyService(IOptions<WebMailOptions> options)
+    public ApiKeyService(IOptions<WebMailOptions> options, TenantService tenants)
     {
         _options = options.Value;
+        _tenants = tenants;
         EnsureSeedFile();
     }
 
@@ -27,9 +29,27 @@ public sealed class ApiKeyService
         var row = ListKeys().FirstOrDefault(x => x.Enabled && ConstantTimeEquals(x.Key, key));
         if (row is null) return ApiAuthResult.Fail("API key is invalid.", StatusCodes.Status401Unauthorized);
         if (!row.HasScope(scope)) return ApiAuthResult.Fail($"Scope '{scope}' is required.", StatusCodes.Status403Forbidden);
-        if (!CheckRateLimit(row)) return ApiAuthResult.Fail("Rate limit exceeded.", StatusCodes.Status429TooManyRequests);
+        if (!CheckRateLimit(row.Id, row.RateLimitPerMinute)) return ApiAuthResult.Fail("Rate limit exceeded.", StatusCodes.Status429TooManyRequests);
 
         return ApiAuthResult.Ok(row);
+    }
+
+    public ApiAuthResult RequireTenant(HttpContext context, string scope)
+    {
+        var key = ReadKey(context);
+        if (string.IsNullOrWhiteSpace(key)) return ApiAuthResult.Fail("API key is missing.", StatusCodes.Status401Unauthorized);
+
+        foreach (var tenant in _tenants.ListTenants().Where(x => x.Enabled))
+        {
+            var row = tenant.ApiKeys.FirstOrDefault(x => x.Enabled && ConstantTimeEquals(x.Key, key));
+            if (row is null) continue;
+            if (!HasScope(row.Scopes, scope)) return ApiAuthResult.Fail($"Scope '{scope}' is required.", StatusCodes.Status403Forbidden);
+            if (!CheckRateLimit($"tenant:{tenant.Id}:{row.Id}", row.RateLimitPerMinute)) return ApiAuthResult.Fail("Rate limit exceeded.", StatusCodes.Status429TooManyRequests);
+            return ApiAuthResult.OkTenant(tenant.Id, tenant.Slug, row.Id, row.Name, row.Scopes, row.RateLimitPerMinute);
+        }
+
+        var system = Require(context, scope);
+        return system.Success ? system with { TenantId = "system", TenantSlug = "system" } : system;
     }
 
     public IReadOnlyList<ApiKeyRow> ListKeys()
@@ -72,7 +92,7 @@ public sealed class ApiKeyService
             Guid.NewGuid().ToString("N"),
             "Local development key",
             "dev-local-key",
-            "mail.send mail.read contacts.read contacts.write calendar.read calendar.write queue.read bounces.read stats.read webhooks.write admin",
+            "mail.send mail.read contacts.read contacts.write calendar.read calendar.write queue.read bounces.read stats.read analytics.read webhooks.write admin",
             true,
             300,
             DateTimeOffset.UtcNow);
@@ -96,10 +116,10 @@ public sealed class ApiKeyService
         return auth.StartsWith(bearer, StringComparison.OrdinalIgnoreCase) ? auth[bearer.Length..].Trim() : "";
     }
 
-    private bool CheckRateLimit(ApiKeyRow key)
+    private bool CheckRateLimit(string bucketId, int limitPerMinute)
     {
         var now = DateTimeOffset.UtcNow;
-        var bucket = _rate.GetOrAdd(key.Id, _ => new RateBucket(now, 0));
+        var bucket = _rate.GetOrAdd(bucketId, _ => new RateBucket(now, 0));
         lock (bucket)
         {
             if (now - bucket.WindowStart > TimeSpan.FromMinutes(1))
@@ -108,8 +128,14 @@ public sealed class ApiKeyService
                 bucket.Count = 0;
             }
             bucket.Count++;
-            return bucket.Count <= key.RateLimitPerMinute;
+            return bucket.Count <= limitPerMinute;
         }
+    }
+
+    public static bool HasScope(string scopes, string scope)
+    {
+        var parts = scopes.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Contains("admin", StringComparer.OrdinalIgnoreCase) || parts.Contains(scope, StringComparer.OrdinalIgnoreCase);
     }
 
     private static bool ConstantTimeEquals(string a, string b)
@@ -128,15 +154,20 @@ public sealed class ApiKeyService
 
 public sealed record ApiAuthResult(bool Success, ApiKeyRow? Key, string Error, int StatusCode)
 {
-    public static ApiAuthResult Ok(ApiKeyRow key) => new(true, key, "", StatusCodes.Status200OK);
+    public string TenantId { get; init; } = "";
+    public string TenantSlug { get; init; } = "";
+    public string TenantKeyId { get; init; } = "";
+    public string TenantKeyName { get; init; } = "";
+    public string TenantScopes { get; init; } = "";
+    public int RateLimitPerMinute { get; init; }
+
+    public static ApiAuthResult Ok(ApiKeyRow key) => new(true, key, "", StatusCodes.Status200OK) { RateLimitPerMinute = key.RateLimitPerMinute };
+    public static ApiAuthResult OkTenant(string tenantId, string tenantSlug, string keyId, string keyName, string scopes, int rateLimitPerMinute)
+        => new(true, null, "", StatusCodes.Status200OK) { TenantId = tenantId, TenantSlug = tenantSlug, TenantKeyId = keyId, TenantKeyName = keyName, TenantScopes = scopes, RateLimitPerMinute = rateLimitPerMinute };
     public static ApiAuthResult Fail(string error, int statusCode) => new(false, null, error, statusCode);
 }
 
 public sealed record ApiKeyRow(string Id, string Name, string Key, string Scopes, bool Enabled, int RateLimitPerMinute, DateTimeOffset CreatedUtc)
 {
-    public bool HasScope(string scope)
-    {
-        var parts = Scopes.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.Contains("admin", StringComparer.OrdinalIgnoreCase) || parts.Contains(scope, StringComparer.OrdinalIgnoreCase);
-    }
+    public bool HasScope(string scope) => ApiKeyService.HasScope(Scopes, scope);
 }

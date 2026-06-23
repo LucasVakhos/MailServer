@@ -1,0 +1,4 @@
+
+.mail-header { display:flex; justify-content:space-between; }
+.overlay { position:fixed; inset:0; background:rgba(0,0,0,.4); }
+.box { width:500px; margin:100px auto; background:#fff; }

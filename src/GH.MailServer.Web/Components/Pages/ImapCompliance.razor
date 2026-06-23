@@ -12,17 +12,16 @@
     <div class="muted">@readiness.Ready of @readiness.Total protocol features have project-level support.</div>
 </div>
 
-<table class="table">
-    <thead><tr><th>Capability</th><th>Area</th><th>Status</th><th>Ready</th></tr></thead>
-    <tbody>
-    @foreach (var row in ImapStore.GetCapabilities())
-    {
-        <tr>
-            <td>@row.Name</td>
-            <td>@row.Area</td>
-            <td>@row.Status</td>
-            <td>@(row.IsReady ? "yes" : "planned")</td>
-        </tr>
-    }
-    </tbody>
-</table>
+<DxGrid Data="@(ImapStore.GetCapabilities())" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Name" Caption="Capability" />
+        <DxGridDataColumn FieldName="Area" Caption="Area" />
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+        <DxGridDataColumn Caption="Ready">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "IsReady") ? "yes" : "planned")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>

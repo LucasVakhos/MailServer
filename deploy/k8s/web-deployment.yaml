@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gh-mail-web
+  namespace: gh-mail-cloud
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gh-mail-web
+  template:
+    metadata:
+      labels:
+        app: gh-mail-web
+    spec:
+      containers:
+        - name: web
+          image: gh-mail-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gh-mail-web
+  namespace: gh-mail-cloud
+spec:
+  selector:
+    app: gh-mail-web
+  ports:
+    - port: 80
+      targetPort: 8080

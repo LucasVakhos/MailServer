@@ -1,0 +1,100 @@
+@page "/beyond-internet"
+@using GH.MailServer.Web.Services.Cloud
+@inject BeyondInternetService Beyond
+
+<PageTitle>Beyond Internet</PageTitle>
+
+<section class="page-panel">
+    <div class="page-panel__header">
+        <div>
+            <p class="eyebrow">Stage 7</p>
+            <h1>Beyond Internet</h1>
+            <p class="muted">Глобальная федеративная почтовая ткань: Email 2.0, quantum-safe routing, AI mail agents и decentralized trust graph.</p>
+        </div>
+        <span class="status-pill status-pill_ok">Empire online</span>
+    </div>
+
+    <div class="metric-grid">
+        <div class="metric-card">
+            <span class="metric-card__label">Версия</span>
+            <strong>@Snapshot.Version</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">Avg latency</span>
+            <strong>@Snapshot.AverageLatencyMs ms</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">SLA</span>
+            <strong>@Snapshot.AverageSlaPercent%</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">Strict nodes</span>
+            <strong>@Snapshot.StrictConsistencyNodes</strong>
+        </div>
+    </div>
+</section>
+
+<section class="page-panel">
+    <h2>Federation mesh</h2>
+    <DxGrid Data="@(Snapshot.Nodes)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="NodeId" Caption="Node" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn FieldName="ConsistencyMode" Caption="Consistency" />
+        <DxGridDataColumn FieldName="CryptoMode" Caption="Crypto" />
+        <DxGridDataColumn Caption="Latency">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "LatencyMs") ms
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Status" Caption="Status" />
+    </Columns>
+</DxGrid>
+</section>
+
+<section class="page-panel">
+    <h2>Cloud empire capabilities</h2>
+    <div class="card-grid">
+        @foreach (var item in Snapshot.Capabilities)
+        {
+            <article class="feature-card">
+                <h3>@item.Name</h3>
+                <p>@item.Description</p>
+            </article>
+        }
+    </div>
+</section>
+
+<section class="page-panel">
+    <h2>Route preview</h2>
+    <div class="metric-grid">
+        <div class="metric-card">
+            <span class="metric-card__label">Path</span>
+            <strong>@Plan.Path</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">Consistency</span>
+            <strong>@Plan.ConsistencyMode</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">Crypto</span>
+            <strong>@Plan.CryptoMode</strong>
+        </div>
+        <div class="metric-card">
+            <span class="metric-card__label">Governance</span>
+            <strong>@Plan.Governance</strong>
+        </div>
+    </div>
+</section>
+
+@code {
+    private BeyondInternetSnapshot Snapshot = default!;
+    private RoutePlan Plan = default!;
+
+    protected override void OnInitialized()
+    {
+        Snapshot = Beyond.GetSnapshot();
+        Plan = Beyond.PreviewRoute("EU", "PRIVATE-ENTERPRISE", 0.92);
+    }
+}

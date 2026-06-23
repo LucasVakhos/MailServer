@@ -6,14 +6,19 @@ else
 {
     <h1>Sent</h1>
     <div class="card">
-        <table class="grid">
-            <thead><tr><th>#</th><th>Кому</th><th>Тема</th><th>Дата</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var m in Mail.List(Session.CurrentEmail, "Sent"))
-            {
-                <tr><td>@m.No</td><td>@m.To</td><td>@m.Subject</td><td>@m.Date</td><td><a href="/message/Sent/@Uri.EscapeDataString(m.FileName)">Открыть</a></td></tr>
-            }
-            </tbody>
-        </table>
+        <DxGrid Data="@(Mail.List(Session.CurrentEmail, "Sent"))" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="No" Caption="#" />
+        <DxGridDataColumn FieldName="To" Caption="Кому" />
+        <DxGridDataColumn FieldName="Subject" Caption="Тема" />
+        <DxGridDataColumn FieldName="Date" Caption="Дата" />
+        <DxGridDataColumn Caption="">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <a href='@($"/message/Sent/{Uri.EscapeDataString(GridDisplay.Get<string>(row, "FileName") ?? string.Empty)}")'>Открыть</a>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
     </div>
 }

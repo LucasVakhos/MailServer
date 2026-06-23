@@ -25,23 +25,35 @@ else
     <div class="split calendar-split">
         <div class="card">
             <h2>@ViewTitle</h2>
-            <table class="grid">
-                <thead>
-                    <tr><th>Когда</th><th>Событие</th><th>Где</th><th>Участники</th><th></th></tr>
-                </thead>
-                <tbody>
-                @foreach (var ev in VisibleEvents)
-                {
-                    <tr class="@(selected?.Id == ev.Id ? "selected-row" : "")">
-                        <td>@ev.StartLocal.ToString("dd.MM HH:mm")<br /><span class="muted">@ev.EndLocal.ToString("dd.MM HH:mm")</span></td>
-                        <td><b>@ev.Title</b><br />@if (!string.IsNullOrWhiteSpace(ev.RRule)) { <span class="pill">RRULE</span> }</td>
-                        <td>@ev.Location</td>
-                        <td>@ev.Attendees.Count</td>
-                        <td><button class="btn" @onclick="() => Edit(ev)">Открыть</button></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
+            <DxGrid Data="@(VisibleEvents)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="Когда">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "StartLocal", "dd.MM HH:mm")<br /><span class="muted">@GridDisplay.Format(row, "EndLocal", "dd.MM HH:mm")</span>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="Событие">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                <b>@GridDisplay.Text(row, "Title")</b><br />@if (!string.IsNullOrWhiteSpace(GridDisplay.Text(row, "RRule"))) { <span class="pill">RRULE</span> }
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Location" Caption="Где" />
+        <DxGridDataColumn Caption="Участники">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Count(row, "Attendees")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<CalendarEventRow>(cellContext.DataItem); }
+                <button class="btn" @onclick="@(() => Edit(row))">Открыть</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
         </div>
 
         <div class="card">

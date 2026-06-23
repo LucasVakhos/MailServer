@@ -446,9 +446,53 @@ public sealed class MailStoreWebService(IOptions<WebMailOptions> options, Domain
         var root = Path.Combine(Path.GetFullPath(_options.StorePath), SafeName(email));
         foreach (var folder in DefaultFolders)
             Directory.CreateDirectory(Path.Combine(root, folder));
+
+        SeedDemoMessages(email, root);
     }
 
-    private static readonly string[] DefaultFolders = ["Inbox", "Sent", "Drafts", "Spam", "Trash"];
+    
+
+private void SeedDemoMessages(string email, string root)
+{
+    var inbox = Path.Combine(root, "Inbox");
+    Directory.CreateDirectory(inbox);
+
+    // Важно: сидер НЕ должен вызывать StoreMessageAsync/StoreIncomingAsync,
+    // потому что они снова вызывают EnsureMailbox(), а это даёт рекурсию и StackOverflow.
+    if (Directory.EnumerateFiles(inbox, "*.eml").Any()) return;
+
+    var demo = new[]
+    {
+        ("welcome@ghmail.local", "Добро пожаловать в GH Почту", "Ящик создан и готов к работе. Это первое тестовое письмо."),
+        ("security@ghmail.local", "Новое устройство вошло в аккаунт", "Зафиксирован тестовый вход с нового устройства."),
+        ("billing@ghmail.local", "Квитанция об оплате", "Демо-квитанция для проверки отображения служебных писем."),
+        ("calendar@ghmail.local", "Приглашение на встречу", "Тестовое приглашение: синхронизация календаря GH Почты."),
+        ("support@ghmail.local", "Ваш тикет обновлён", "Статус обращения изменён. Проверьте детали в панели поддержки."),
+        ("noreply@github.local", "Code review requested", "Поступил запрос на code review по ветке Stage 14."),
+        ("friend@local.test", "Привет! Как дела?", "Проверяем обычную переписку между пользователями."),
+        ("alerts@bank.local", "Подозрительная активность", "Демо-alert для проверки важных уведомлений."),
+        ("promo@shop.local", "Скидки недели", "Промо-письмо для проверки фильтров и спама."),
+        ("domain@ghmail.local", "Подтвердите домен", "Добавьте DNS-записи и подтвердите владение доменом.")
+    };
+
+    var baseDate = DateTimeOffset.UtcNow;
+    for (var i = 0; i < demo.Length; i++)
+    {
+        var item = demo[i];
+        var id = "seed-" + (i + 1).ToString("00") + "-" + Guid.NewGuid().ToString("N")[..8];
+        var path = Path.Combine(inbox, id + ".eml");
+        var eml = BuildEml(item.Item1, email, item.Item2, item.Item3, false, [], id);
+        File.WriteAllText(path, eml, Encoding.UTF8);
+
+        SaveMeta(path, new MailMessageMeta
+        {
+            CreatedUtc = baseDate.AddMinutes(-i * 17),
+            IsRead = i >= 5,
+            IsStarred = i is 0 or 7
+        });
+    }
+}
+private static readonly string[] DefaultFolders = ["Inbox", "Sent", "Drafts", "Spam", "Trash"];
 
     private static MailMessageMeta LoadMeta(string emlPath)
     {

@@ -1,0 +1,116 @@
+@page "/register"
+@layout Layout.AuthLayout
+@inject DomainService Domains
+@inject NavigationManager Nav
+
+<div class="card auth-login-card">
+    <h1>Регистрация</h1>
+    <p class="muted">Создаём обычный почтовый ящик без доступа к админской части.</p>
+
+    <label>Логин</label>
+    <input class="input" @bind="login" placeholder="ivan" />
+
+    <label>Домен</label>
+    <select class="input" @bind="domain">
+        @foreach (var item in availableDomains)
+        {
+            <option value="@item">@item</option>
+        }
+    </select>
+
+    <label>Пароль</label>
+    <input class="input" type="password" @bind="password" />
+
+    <label>Повтор пароля</label>
+    <input class="input" type="password" @bind="confirmPassword" @onkeydown="HandleKey" />
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <p class="@(isError ? "auth-error" : "auth-ok")">@message</p>
+    }
+
+    <div class="auth-actions">
+        <button class="btn auth-main-btn" @onclick="DoRegister">Зарегистрироваться</button>
+    </div>
+
+    <div class="auth-switch">
+        Уже есть ящик?
+        <a href="/login">Войти</a>
+    </div>
+</div>
+
+@code {
+    private List<string> availableDomains = [];
+    private string login = "";
+    private string domain = "";
+    private string password = "";
+    private string confirmPassword = "";
+    private string message = "";
+    private bool isError;
+
+    protected override void OnInitialized()
+    {
+        availableDomains = Domains.ListDomains()
+            .Where(x => x.Enabled)
+            .Select(x => x.Name)
+            .DefaultIfEmpty("local.test")
+            .ToList();
+
+        domain = availableDomains[0];
+    }
+
+    private void DoRegister()
+    {
+        isError = true;
+        message = "";
+
+        var cleanLogin = (login ?? "").Trim().Split('@')[0].ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanLogin))
+        {
+            message = "Укажите логин.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 4)
+        {
+            message = "Пароль должен быть не короче 4 символов.";
+            return;
+        }
+
+        if (password != confirmPassword)
+        {
+            message = "Пароли не совпадают.";
+            return;
+        }
+
+        var email = $"{cleanLogin}@{domain}";
+        if (Domains.FindUser(email) is not null)
+        {
+            message = "Такой пользователь уже существует.";
+            return;
+        }
+
+        Domains.SaveUser(new UserEditModel
+        {
+            Login = cleanLogin,
+            Domain = domain,
+            Password = password,
+            Role = "user",
+            Enabled = true,
+            QuotaMb = 1024
+        });
+
+        if (Session.Login(email, password))
+            Nav.NavigateTo("/mailbox/Inbox", replace: true);
+        else
+        {
+            isError = false;
+            message = "Пользователь создан. Теперь можно войти.";
+        }
+    }
+
+    private void HandleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") DoRegister();
+    }
+}

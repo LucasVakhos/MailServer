@@ -1,0 +1,59 @@
+@page "/intelligence"
+@inject MailIntelligenceService IntelligenceSvc
+@inject DlpEngineService Dlp
+@inject SecurityCenterService SecurityCenterSvc
+
+<h1>Mail Intelligence</h1>
+<p class="muted">Spam probability, phishing detection, intent classification, priority scoring, sentiment, auto-tags and DLP scanning.</p>
+
+<div class="form two-col">
+    <div><label>From</label><input @bind="from" /></div>
+    <div><label>Subject</label><input @bind="subject" /></div>
+    <div class="full"><label>Body</label><textarea rows="8" @bind="body"></textarea></div>
+    <div class="actions full"><button @onclick="Analyze">Analyze</button><button @onclick="ScanDlp">DLP scan</button></div>
+</div>
+
+@if (report is not null)
+{
+    <div class="card">
+        <h2>Intelligence report</h2>
+        <div class="metric-grid">
+            <div><b>Spam</b><br />@report.SpamProbability%</div>
+            <div><b>Phishing</b><br />@report.PhishingProbability%</div>
+            <div><b>Priority</b><br />@report.PriorityScore%</div>
+            <div><b>Sentiment</b><br />@report.Sentiment</div>
+        </div>
+        <p><b>Intent:</b> @report.Intent</p>
+        <p><b>Tags:</b> @string.Join(", ", report.Tags)</p>
+        <p><b>Summary:</b> @report.Summary</p>
+    </div>
+}
+
+@if (dlpResult is not null)
+{
+    <div class="card">
+        <h2>DLP scan</h2>
+        <p>Findings: <b>@dlpResult.Count</b>, max severity: <b>@dlpResult.MaxSeverity</b></p>
+        <ul>@foreach (var f in dlpResult.Findings) { <li><b>@f.Rule</b> @f.MaskedValue — @f.Context</li> }</ul>
+    </div>
+}
+
+@code {
+    private string from = "sender@example.com";
+    private string subject = "Urgent account verification";
+    private string body = "Please verify your account immediately. password=Secret123 https://secure-login.example.com";
+    private MessageIntelligenceReport? report;
+    private GH.MailServer.Web.Services.DlpScanResult? dlpResult;
+    private void Analyze()
+    {
+        report = IntelligenceSvc.Analyze(from, subject, body);
+        if (report.PhishingProbability >= 45)
+            SecurityCenterSvc.Record("phishing.detected", report.PhishingProbability >= 75 ? "high" : "medium", from, $"Phishing probability {report.PhishingProbability}%.");
+    }
+    private void ScanDlp()
+    {
+        dlpResult = Dlp.Scan(body, "ui", subject);
+        if (dlpResult.Count > 0)
+            SecurityCenterSvc.Record("dlp.violation", dlpResult.MaxSeverity >= 90 ? "critical" : "high", from, $"DLP findings: {dlpResult.Count}.");
+    }
+}

@@ -1,0 +1,18 @@
+@page "/regions"
+@inject CloudControlPlaneService CloudControl
+
+<PageTitle>Regions</PageTitle>
+<h1>🌍 Regions</h1>
+<p class="muted">Region affinity, standby pools and geo routing health.</p>
+
+<div class="cards-grid">
+@foreach (var r in CloudControl.Snapshot().Regions)
+{
+    <div class="stat-card">
+        <div class="stat-card__label">@r.Name</div>
+        <div class="stat-card__value">@r.Id</div>
+        <p>@r.Location</p>
+        <p>@(r.Primary ? "Primary" : "Secondary") · @r.Status · @r.Nodes nodes</p>
+    </div>
+}
+</div>

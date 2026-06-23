@@ -1,0 +1,39 @@
+@using Microsoft.JSInterop
+@inherits LayoutComponentBase
+
+<div class="auth-shell auth-shell-polished">
+    <section class="auth-welcome-panel">
+        <a class="auth-brand auth-brand-polished" href="/">
+            <span class="auth-brand__logo">GH</span>
+            <span class="auth-brand__text">Почта</span>
+        </a>
+
+        <div class="auth-welcome">
+            <div class="auth-orbit auth-orbit_one"></div>
+            <div class="auth-orbit auth-orbit_two"></div>
+
+            <p class="auth-kicker">Личная почтовая система</p>
+            <h1>Добро пожаловать</h1>
+            <h2>Личная почта. Свой сервер. Полный контроль.</h2>
+            <p class="auth-welcome__text">
+                Входите в свою почтовую вселенную: письма, контакты, календарь и правила доступны только после авторизации.
+                Административный центр скрыт от обычных пользователей.
+            </p>
+
+            <div class="auth-status-grid" aria-label="Статус платформы">
+                <span>✉ SMTP</span>
+                <span>📬 IMAP</span>
+                <span>🖥 Кластер</span>
+                <span>🔐 Защита</span>
+            </div>
+        </div>
+
+        <div class="auth-welcome-footer">
+            © 2026 GH Почта · Все права защищены
+        </div>
+    </section>
+
+    <main class="auth-form-panel">
+        @Body
+    </main>
+</div>

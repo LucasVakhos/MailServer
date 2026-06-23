@@ -54,7 +54,8 @@ public sealed class OutboundQueueService(IOptions<WebMailOptions> options)
         Directory.CreateDirectory(Folder("processing"));
 
         var result = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(Folder("pending"), "*.json").OrderBy(File.GetCreationTimeUtc).Take(Math.Max(1, max)))
+        var candidates = Directory.EnumerateFiles(Folder("pending"), "*.json").Concat(Directory.Exists(Folder("retrying")) ? Directory.EnumerateFiles(Folder("retrying"), "*.json") : []);
+        foreach (var path in candidates.OrderBy(File.GetCreationTimeUtc).Take(Math.Max(1, max)))
         {
             var dest = Path.Combine(Folder("processing"), Path.GetFileName(path));
             try
@@ -75,12 +76,35 @@ public sealed class OutboundQueueService(IOptions<WebMailOptions> options)
 
     public void MarkSent(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, "sent", item);
 
-    public void MarkFailed(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, "failed", item);
+    public void MarkFailed(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, "deadletter", item);
+
+    public void MarkBounced(string processingPath, QueueItem item) => MoveWithUpdate(processingPath, "bounced", item);
+
+    public bool Replay(string folder, string fileName)
+    {
+        var safeFolder = string.IsNullOrWhiteSpace(folder) ? "deadletter" : Path.GetFileName(folder);
+        var safeFile = Path.GetFileName(fileName);
+        var source = Path.Combine(Folder(safeFolder), safeFile);
+        if (!File.Exists(source)) return false;
+
+        var item = Read(source);
+        item.Attempts = 0;
+        item.LastError = "";
+        item.NextAttemptUtc = DateTimeOffset.UtcNow;
+
+        File.WriteAllText(source, JsonSerializer.Serialize(item, JsonOptions.Default), Encoding.UTF8);
+        var dest = Path.Combine(Folder("pending"), safeFile);
+        Directory.CreateDirectory(Folder("pending"));
+        if (File.Exists(dest)) dest = Path.Combine(Folder("pending"), Path.GetFileNameWithoutExtension(safeFile) + "-replay-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+        File.Move(source, dest);
+        MoveAttachments(source, dest);
+        return true;
+    }
 
     public void RetryLater(string processingPath, QueueItem item)
     {
-        item.NextAttemptUtc = DateTimeOffset.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, Math.Max(1, item.Attempts))));
-        MoveWithUpdate(processingPath, "pending", item);
+        item.NextAttemptUtc = DateTimeOffset.UtcNow.Add(RetryDelay(item.Attempts));
+        MoveWithUpdate(processingPath, "retrying", item);
     }
 
     private void MoveWithUpdate(string source, string targetFolder, QueueItem item)
@@ -102,6 +126,22 @@ public sealed class OutboundQueueService(IOptions<WebMailOptions> options)
         var dest = Path.Combine(Path.GetDirectoryName(destJson)!, Path.GetFileNameWithoutExtension(destJson) + ".files");
         if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
         Directory.Move(source, dest);
+    }
+
+    private static TimeSpan RetryDelay(int attempts)
+    {
+        var schedule = new[]
+        {
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(5),
+            TimeSpan.FromMinutes(15),
+            TimeSpan.FromMinutes(30),
+            TimeSpan.FromHours(1),
+            TimeSpan.FromHours(6),
+            TimeSpan.FromHours(24)
+        };
+        var index = Math.Clamp(attempts - 1, 0, schedule.Length - 1);
+        return schedule[index];
     }
 
     private string Folder(string name) => Path.Combine(Path.GetFullPath(_options.QueuePath), name);

@@ -1,0 +1,152 @@
+@page "/webhooks"
+@inject WebhookService WebhooksSvc
+@inject EventBusService EventsSvc
+
+@if (!Session.IsLoggedIn)
+{
+    <RedirectLogin />
+}
+else
+{
+    <h1>Webhooks + Event Bus</h1>
+
+    <div class="card">
+        <h2>Подписки</h2>
+        <div class="toolbar">
+            <button class="btn" @onclick="Refresh">Обновить</button>
+            <button class="btn" @onclick="Save">Добавить webhook</button>
+            <button class="btn" @onclick="Test">Тест</button>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(status))
+        {
+            <p class="muted">@status</p>
+        }
+
+        <label>URL</label>
+        <input class="input" @bind="url" placeholder="https://example.com/hooks/mail" />
+        <label>Events</label>
+        <input class="input" @bind="events" placeholder="message.incoming.saved, queue.enqueued, *" />
+        <label>Secret для HMAC SHA-256</label>
+        <input class="input" @bind="secret" placeholder="optional" />
+
+        <DxGrid Data="@(hooks)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="On">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Enabled") ? "✅" : "—")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Url" Caption="URL" />
+        <DxGridDataColumn FieldName="Events" Caption="Events" />
+        <DxGridDataColumn Caption="Создан">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "g")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn>
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = GridDisplay.As<WebhookSubscription>(cellContext.DataItem); }
+                <button class="btn danger" @onclick="@(() => Delete(row.Id))">Delete</button>
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+    </Columns>
+</DxGrid>
+    </div>
+
+    <div class="card">
+        <h2>Последние события</h2>
+        <DxGrid Data="@(recentEvents)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Event" Caption="Event" />
+        <DxGridDataColumn FieldName="AggregateId" Caption="Aggregate" />
+        <DxGridDataColumn FieldName="Mailbox" Caption="Mailbox" />
+    </Columns>
+</DxGrid>
+    </div>
+
+    <div class="card">
+        <h2>Доставки webhook</h2>
+        <DxGrid Data="@(deliveries)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn Caption="UTC">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Format(row, "CreatedUtc", "u")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Event" Caption="Event" />
+        <DxGridDataColumn FieldName="Attempt" Caption="Attempt" />
+        <DxGridDataColumn FieldName="StatusCode" Caption="Status" />
+        <DxGridDataColumn Caption="Result">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @(GridDisplay.Bool(row, "Success") ? "✅" : "❌") @GridDisplay.Text(row, "Message")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="Url" Caption="URL" />
+    </Columns>
+</DxGrid>
+    </div>
+}
+
+@code {
+    IReadOnlyList<WebhookSubscription> hooks = [];
+    IReadOnlyList<WebhookDeliveryLog> deliveries = [];
+    IReadOnlyList<MailEventRecord> recentEvents = [];
+    string url = "";
+    string events = "message.incoming.saved,queue.enqueued,message.deleted";
+    string secret = "";
+    string status = "";
+
+    protected override void OnInitialized() => Refresh();
+
+    void Refresh()
+    {
+        hooks = WebhooksSvc.List();
+        deliveries = WebhooksSvc.Deliveries(50);
+        recentEvents = EventsSvc.Recent(50);
+    }
+
+    void Save()
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            status = "URL обязателен";
+            return;
+        }
+
+        WebhooksSvc.Add(url, string.IsNullOrWhiteSpace(events) ? "*" : events, secret);
+        status = "Webhook добавлен";
+        url = "";
+        secret = "";
+        Refresh();
+    }
+
+    async Task Test()
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            status = "Для теста укажи URL";
+            return;
+        }
+
+        var result = await WebhooksSvc.TestAsync(url, secret);
+        status = result.Success ? $"Тест доставлен: HTTP {result.StatusCode}" : $"Тест не прошёл: {result.Message}";
+        Refresh();
+    }
+
+    void Delete(string id)
+    {
+        WebhooksSvc.Delete(id);
+        status = "Webhook удалён";
+        Refresh();
+    }
+}

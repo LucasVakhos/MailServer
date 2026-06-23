@@ -1,0 +1,27 @@
+@page "/scaling"
+@inject CloudControlPlaneService CloudControl
+
+<PageTitle>Auto Scaling</PageTitle>
+<h1>📈 Auto Scaling</h1>
+<p class="muted">SMTP, queue, API, storage and relay worker scaling targets.</p>
+
+<DxGrid Data="@(CloudControl.Snapshot().Scaling)" ColumnResizeMode="GridColumnResizeMode.NextColumn" TextWrapEnabled="false" CssClass="gh-dx-grid">
+    <Columns>
+        <DxGridDataColumn FieldName="Kind" Caption="Worker" />
+        <DxGridDataColumn FieldName="Region" Caption="Region" />
+        <DxGridDataColumn Caption="Replicas">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "MinReplicas") / <b>@GridDisplay.Text(row, "DesiredReplicas")</b> / @GridDisplay.Text(row, "MaxReplicas")
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn Caption="CPU target">
+            <CellDisplayTemplate Context="cellContext">
+                @{ var row = cellContext.DataItem; }
+                @GridDisplay.Text(row, "CpuTarget")%
+            </CellDisplayTemplate>
+        </DxGridDataColumn>
+        <DxGridDataColumn FieldName="QueueTarget" Caption="Queue target" />
+        <DxGridDataColumn FieldName="Reason" Caption="Reason" />
+    </Columns>
+</DxGrid>

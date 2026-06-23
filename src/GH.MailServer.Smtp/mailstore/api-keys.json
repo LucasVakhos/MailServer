@@ -1,0 +1,11 @@
+﻿[
+  {
+    "Id": "04c186e2bffe41338ec75fc79cada52d",
+    "Name": "Local development key",
+    "Key": "dev-local-key",
+    "Scopes": "mail.send mail.read contacts.read contacts.write calendar.read calendar.write queue.read bounces.read stats.read analytics.read webhooks.write admin",
+    "Enabled": true,
+    "RateLimitPerMinute": 300,
+    "CreatedUtc": "2026-06-22T14:25:26.9914105+00:00"
+  }
+]
